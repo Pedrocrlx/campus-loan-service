@@ -5,7 +5,7 @@ from uuid import UUID
 
 
 @dataclass(frozen=True)
-class DeviceUnits:
+class DeviceUnit:
     """Represent a single physical unit of a catalog device model.
 
     Attributes:
