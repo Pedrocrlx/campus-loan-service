@@ -8,7 +8,7 @@ from src.application.ports.loan_repository import (
 from src.domain.loan import Loan
 
 
-class CreatLoan:
+class ReserveDevice:
     """Reserve a unit of a requested device model for a student."""
 
     def __init__(self, repository: LoanRepository) -> None:

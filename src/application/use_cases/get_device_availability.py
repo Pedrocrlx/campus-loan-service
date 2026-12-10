@@ -7,14 +7,14 @@ from src.application.ports.device_unit_repository import (
 )
 
 
-class GetDeviceUnitAvailbility:
+class GetDeviceUnitAvailability:
     """Get the device units available."""
 
     def __init__(self, repository: DeviceUnitRepository) -> None:
         """Initialize the use case with a device unit repository.
 
         Args:
-            repository: The repository used to list device units availbility.
+            repository: The repository used to list device units availability.
         """
         self.repository: DeviceUnitRepository = repository
 
