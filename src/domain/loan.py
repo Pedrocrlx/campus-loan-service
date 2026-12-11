@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 from uuid import UUID
 
+from src.domain.timestamps import as_utc
 from src.errors import InvalidLoanError
 
 
@@ -45,7 +46,7 @@ class Loan:
 
         A reserved loan has no collection, due, or return date. A collected
         loan requires collection and due dates. A returned loan also requires
-        a return date. The due date is two days after collection.
+        a return date. The due date is 48 elapsed hours after collection.
 
         Raises:
             InvalidLoanError: If the student ID is blank, the reservation date
@@ -62,18 +63,18 @@ class Loan:
         if not isinstance(self.status, LoanStatus):
             raise InvalidLoanError("Invalid loan status")
 
-        if (
-            self.returned_at is not None
-            and self.collected_at is not None
-            and self.returned_at < self.collected_at
-        ):
-            raise InvalidLoanError("Return date cannot precede collection date")
-
-        if self.collected_at is not None and self.collected_at < self.reserved_at:
-            raise InvalidLoanError("Collection date cannot precede reservation date")
-
         if self.collected_at is not None:
-            if self.due_at != self.collected_at + timedelta(days=2):
+            collected_at = as_utc(self.collected_at)
+            if self.returned_at is not None and as_utc(self.returned_at) < collected_at:
+                raise InvalidLoanError("Return date cannot precede collection date")
+
+            if collected_at < as_utc(self.reserved_at):
+                raise InvalidLoanError(
+                    "Collection date cannot precede reservation date"
+                )
+
+            due_at = as_utc(self.due_at) if self.due_at is not None else None
+            if due_at != collected_at + timedelta(hours=48):
                 raise InvalidLoanError("Loan period must be two days")
 
         if self.status == LoanStatus.reserved:

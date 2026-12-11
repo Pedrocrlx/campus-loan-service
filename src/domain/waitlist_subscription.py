@@ -5,6 +5,8 @@ from datetime import datetime
 from enum import Enum
 from uuid import UUID
 
+from src.domain.timestamps import as_utc
+
 
 class WaitlistStatus(Enum):
     """Describe whether an availability notification is pending or sent."""
@@ -55,6 +57,7 @@ class WaitlistSubscription:
                     "Notified date cannot be assigned if status is pending"
                 )
 
-        if self.notified_at is not None:
-            if self.notified_at < self.created_at:
-                raise ValueError("Notified date cannot be before subscription")
+        if self.notified_at is not None and as_utc(self.notified_at) < as_utc(
+            self.created_at
+        ):
+            raise ValueError("Notified date cannot be before subscription")
