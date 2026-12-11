@@ -27,9 +27,13 @@ class PostgreSQLDeviceUnitRepository:
         Returns:
             A correlated active-loan existence expression.
         """
-        return sa.exists().where(
-            LoanRow.device_unit_id == DeviceUnitRow.id,
-            LoanRow.status.in_((LoanStatus.reserved, LoanStatus.collected)),
+        return (
+            sa.select(1)
+            .where(
+                LoanRow.device_unit_id == DeviceUnitRow.id,
+                LoanRow.status.in_((LoanStatus.reserved, LoanStatus.collected)),
+            )
+            .exists()
         )
 
     async def count_available_by_model(self, device_model_id: UUID) -> int:

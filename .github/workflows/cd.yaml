@@ -1,0 +1,25 @@
+name: CD
+
+on: workflow_call
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download runtime image
+        uses: actions/download-artifact@v4
+        with:
+          name: runtime-image
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Push runtime image
+        run: |
+          tag="build-${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$tag"
+          docker load --input runtime.tar
+          docker tag campus-loan-service:ci "$image"
+          docker push "$image"
+          echo "Published \`$image\`" >> "$GITHUB_STEP_SUMMARY"
