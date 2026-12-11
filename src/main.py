@@ -1,10 +1,59 @@
 """Expose the Loan Service HTTP application."""
 
-from fastapi import FastAPI
+import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
-app = FastAPI(title="Campus Loan Service")
+from fastapi import FastAPI, Request
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from src.application.use_cases.list_device_unit_availability import (
+    DeviceUnitAvailability,
+    ListDeviceUnitAvailability,
+)
+from src.infrastructure.postgresql.device_unit_repository import (
+    PostgreSQLDeviceUnitRepository,
+)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Manage the database engine for the application lifespan.
+
+    Args:
+        app: Application that owns the database session factory.
+
+    Yields:
+        Control to the server while it handles requests.
+    """
+    engine = create_async_engine(os.getenv("DATABASE_URL", "postgresql+psycopg://"))
+    app.state.sessions = async_sessionmaker(engine)
+    try:
+        yield
+    finally:
+        await engine.dispose()
+
+
+app = FastAPI(title="Campus Loan Service", lifespan=lifespan)
 
 
 @app.get("/health")
 async def health_check() -> dict[str, str]:
+    """Report that the API is running."""
     return {"status": "ok"}
+
+
+@app.get("/device-units/availability")
+async def list_device_unit_availability(
+    request: Request,
+) -> list[DeviceUnitAvailability]:
+    """List physical device units and their current availability.
+
+    Args:
+        request: Request providing access to the application session factory.
+
+    Returns:
+        One availability record per physical unit.
+    """
+    async with request.app.state.sessions() as session:
+        repository = PostgreSQLDeviceUnitRepository(session)
+        return await ListDeviceUnitAvailability(repository).execute()
