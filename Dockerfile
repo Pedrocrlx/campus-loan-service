@@ -8,6 +8,7 @@ WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1
 
+## Create an 'loan' group and user (run as non-root user inside of container)
 RUN groupadd --gid 10001 loan \
     && useradd --uid 10001 --gid loan --no-create-home loan
 

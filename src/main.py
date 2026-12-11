@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker
 from src.application.use_cases.list_device_unit_availability import (
     DeviceUnitAvailability,
     ListDeviceUnitAvailability,
@@ -13,6 +13,7 @@ from src.application.use_cases.list_device_unit_availability import (
 from src.infrastructure.postgresql.device_unit_repository import (
     PostgreSQLDeviceUnitRepository,
 )
+from src.infrastructure.postgresql.identity import database_engine
 
 
 @asynccontextmanager
@@ -25,12 +26,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     Yields:
         Control to the server while it handles requests.
     """
-    engine = create_async_engine(os.getenv("DATABASE_URL", "postgresql+psycopg://"))
-    app.state.sessions = async_sessionmaker(engine)
-    try:
+    async with database_engine(
+        os.getenv("DATABASE_URL", "postgresql+psycopg://"), os.getenv("AZURE_CLIENT_ID")
+    ) as engine:
+        app.state.sessions = async_sessionmaker(engine)
         yield
-    finally:
-        await engine.dispose()
 
 
 app = FastAPI(title="Campus Loan Service", lifespan=lifespan)

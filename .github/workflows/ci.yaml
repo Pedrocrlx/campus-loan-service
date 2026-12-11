@@ -48,3 +48,21 @@ jobs:
           persist-credentials: false
       - name: Build Docker image
         run: docker build --target runtime --tag campus-loan-service:ci .
+      - name: Save runtime image
+        if: github.event_name == 'push'
+        run: docker save --output runtime.tar campus-loan-service:ci
+      - name: Upload runtime image
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-image
+          path: runtime.tar
+          retention-days: 1
+          overwrite: true
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    permissions:
+      packages: write
+    uses: ./.github/workflows/cd.yaml
