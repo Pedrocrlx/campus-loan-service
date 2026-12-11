@@ -2,6 +2,9 @@
 
 Loan Service for the Campus IT Loan System.
 
+See the [PostgreSQL data model](docs/postgresql-data-model.md) for the proposed
+schema, ERD, and local inventory seed.
+
 ## Development setup
 
 Install Python 3.14 or newer and uv, then run:
@@ -26,5 +29,34 @@ Expected response: `{"status":"ok"}` with HTTP 200. This checks that the API is
 running; it does not check database readiness or external dependencies.
 Interactive API documentation is available at `http://127.0.0.1:8000/docs`.
 
-The application currently exposes only the health check. Domain use cases and
-persistence adapters have not been implemented.
+`GET /device-units/availability` lists physical units and their current
+availability. Availability can change before a reservation is made.
+
+## Local PostgreSQL
+
+Run the following commands to start the API and PostgreSQL 17, then apply the
+migrations and SQL demo seed from the API container:
+
+```sh
+make up
+make alembic-upgrade
+```
+
+Migrations do not run automatically at startup. The API listens on port 8000 by default;
+set `API_PORT` to change the host port. The local defaults are documented in
+[.env.example](.env.example). Set
+`POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, or
+`POSTGRES_PASSWORD` to override the corresponding local setting.
+
+For commands run on the host, set `DATABASE_URL` to the SQLAlchemy URL using
+the matching database name, user, password, and published port. With the Compose defaults:
+
+```sh
+export DATABASE_URL='postgresql+psycopg://campus_loan:campus_loan_local@127.0.0.1:5432/campus_loan'
+```
+
+Inside the API container, use `postgres:5432` as the database address instead
+of `127.0.0.1` and the published host port.
+
+The seed inserts missing demo units by stable ID during migration. `make down`
+stops the server and preserves its data volume.

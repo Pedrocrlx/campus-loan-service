@@ -2,6 +2,13 @@
 .DEFAULT_GOAL := help
 .PHONY: help lint lint-fix format format-check check test up down down-clean
 
+## Variables
+COMPOSE_BUILD := docker compose build
+COMPOSE_EXEC := docker compose exec
+COMPOSE_RUN := docker compose run --rm
+COMPOSE_UP := docker compose up
+COMPOSE_DOWN := docker compose down
+
 help: ## Show available commands and their descriptions.
 	@awk 'BEGIN { print "Usage: make <command>\n" } /^[a-zA-Z0-9_-]+:.*## / { split($$0, parts, "## "); split(parts[1], target, ":"); printf "  %-16s %s\n", target[1], parts[2] }' $(MAKEFILE_LIST)
 
@@ -22,14 +29,22 @@ check: lint format-check ## Run lint and formatting checks.
 test: ## Run the test suite with pytest.
 	uv run --locked pytest
 
-up: ## Build and start local services; seed a fresh database volume.
-	docker compose up --build
+up: ## Build and start the API and its dependencies.
+	$(COMPOSE_UP) --build --detach --wait api
 
 down: ## Stop and remove local containers, preserving database volumes.
-	docker compose down
+	$(COMPOSE_DOWN)
 
 down-clean: ## Stop services and remove volumes and orphans; deletes local database data.
-	docker compose down -v --remove-orphans
+	$(COMPOSE_DOWN) -v --remove-orphans
 
-api-local: ## Run API local to test CosmosDB deployed
-	uv run --locked --env-file .env uvicorn src.main:app --reload
+## --- Database ---
+
+alembic-upgrade: ## Apply Alembic migrations up to head (needs the db container)
+	$(COMPOSE_EXEC) -T api alembic -c /app/alembic.ini upgrade head
+
+alembic-revision: ## Create a new Alembic revision (usage: make alembic-revision msg="your message")
+	uv run --locked alembic revision --autogenerate -m "$(msg)"
+
+enter-db: ## Straight access to database service.
+	$(COMPOSE_EXEC) postgres sh -c 'exec psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
