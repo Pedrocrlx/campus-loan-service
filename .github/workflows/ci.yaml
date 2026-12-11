@@ -1,0 +1,50 @@
+# Check Python quality and tests before building the runtime Docker image.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint, format, and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Install uv
+        run: python -m pip install uv==0.12.5
+      - name: Install locked dependencies
+        run: uv sync --locked
+      - name: Ruff lint
+        run: make lint
+      - name: Ruff format check
+        run: make format-check
+      - name: Run pytest
+        run: make test
+
+  build:
+    name: Build runtime image
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build Docker image
+        run: docker build --target runtime --tag campus-loan-service:ci .
