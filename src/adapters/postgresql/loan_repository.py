@@ -42,6 +42,7 @@ class PostgreSQLLoanRepository:
             DeviceUnavailableError: If no unlocked available unit is found.
         """
         async with self.session.begin():
+            # Find an available unit and lock it for this transaction.
             query = (
                 sa.select(DeviceUnitRow.id)
                 .where(
@@ -49,6 +50,7 @@ class PostgreSQLLoanRepository:
                     ~PostgreSQLDeviceUnitRepository._active_loan_exists(),
                 )
                 .limit(1)
+                # Skip units locked by other transactions instead of waiting.
                 .with_for_update(skip_locked=True)
             )
 
@@ -59,6 +61,7 @@ class PostgreSQLLoanRepository:
                     f"No available units for device model {device_model_id}"
                 )
 
+            # Create the domain loan so its rules validate the reservation.
             loan = Loan(
                 id=uuid4(),
                 student_id=student_id,
@@ -70,6 +73,7 @@ class PostgreSQLLoanRepository:
                 returned_at=None,
             )
 
+            # Add the reservation to the session for persistence.
             self.session.add(
                 LoanRow(
                     id=loan.id,
@@ -82,4 +86,5 @@ class PostgreSQLLoanRepository:
                     returned_at=loan.returned_at,
                 )
             )
+        # The transaction commits when the block exits successfully.
         return loan
