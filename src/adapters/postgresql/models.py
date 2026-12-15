@@ -51,18 +51,18 @@ class LoanRow(Base):
         status: Current stage of the loan.
         reserved_at: Time when the reservation was created.
         collected_at: Time when staff recorded collection, if collected.
-        due_at: Return deadline, set at collection.
+        due_at: Return deadline, set at reservation.
         returned_at: Time when staff recorded the return, if returned.
     """
 
     __tablename__ = "loans"
     __table_args__ = (
         sa.CheckConstraint(
-            "(status = 'reserved' AND collected_at IS NULL AND due_at IS NULL "
+            "(status = 'reserved' AND collected_at IS NULL "
             "AND returned_at IS NULL) OR "
-            "(status = 'collected' AND collected_at IS NOT NULL AND due_at IS NOT NULL "
+            "(status = 'collected' AND collected_at IS NOT NULL "
             "AND returned_at IS NULL) OR "
-            "(status = 'returned' AND collected_at IS NOT NULL AND due_at IS NOT NULL "
+            "(status = 'returned' AND collected_at IS NOT NULL "
             "AND returned_at IS NOT NULL)",
             name="ck_loans_status_timestamps",
         ),
@@ -75,7 +75,7 @@ class LoanRow(Base):
             name="ck_loans_return_chronology",
         ),
         sa.CheckConstraint(
-            "collected_at IS NULL OR due_at = collected_at + interval '48 hours'",
+            "due_at = reserved_at + interval '48 hours'",
             name="ck_loans_duration",
         ),
         sa.Index(
@@ -92,7 +92,7 @@ class LoanRow(Base):
     status: Mapped[LoanStatus] = mapped_column(sa.Enum(LoanStatus, name="loan_status"))
     reserved_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
     collected_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
-    due_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    due_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
     returned_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
 
 

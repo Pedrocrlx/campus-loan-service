@@ -37,16 +37,16 @@ class Loan:
     device_unit_id: UUID
     status: LoanStatus
     reserved_at: datetime
-    due_at: datetime | None
-    collected_at: datetime | None
-    returned_at: datetime | None
+    due_at: datetime
+    collected_at: datetime | None = None
+    returned_at: datetime | None = None
 
     def __post_init__(self) -> None:
         """Validate the loan's status, required dates, and chronology.
 
-        A reserved loan has no collection, due, or return date. A collected
-        loan requires collection and due dates. A returned loan also requires
-        a return date. The due date is 48 elapsed hours after collection.
+        The due date is 48 elapsed hours after reservation. A reserved loan
+        has no collection or return date. A collected loan requires a
+        collection date, and a returned loan also requires a return date.
 
         Raises:
             InvalidLoanError: If the student ID is blank, the reservation date
@@ -63,40 +63,29 @@ class Loan:
         if not isinstance(self.status, LoanStatus):
             raise InvalidLoanError("Invalid loan status")
 
+        reserved_at = as_utc(self.reserved_at)
         if self.collected_at is not None:
             collected_at = as_utc(self.collected_at)
             if self.returned_at is not None and as_utc(self.returned_at) < collected_at:
                 raise InvalidLoanError("Return date cannot precede collection date")
 
-            if collected_at < as_utc(self.reserved_at):
+            if collected_at < reserved_at:
                 raise InvalidLoanError(
                     "Collection date cannot precede reservation date"
                 )
 
-            due_at = as_utc(self.due_at) if self.due_at is not None else None
-            if due_at != collected_at + timedelta(hours=48):
-                raise InvalidLoanError("Loan period must be two days")
+        expected_due_at = reserved_at + timedelta(hours=48)
+        if self.due_at is None or as_utc(self.due_at) != expected_due_at:
+            raise InvalidLoanError("Loan period must be two days")
 
         if self.status == LoanStatus.reserved:
-            if (
-                self.collected_at is not None
-                or self.due_at is not None
-                or self.returned_at is not None
-            ):
+            if self.collected_at is not None or self.returned_at is not None:
                 raise InvalidLoanError("Invalid dates for a reserved loan")
 
         if self.status == LoanStatus.collected:
-            if (
-                self.due_at is None
-                or self.collected_at is None
-                or self.returned_at is not None
-            ):
+            if self.collected_at is None or self.returned_at is not None:
                 raise InvalidLoanError("Invalid dates for a collected loan")
 
         if self.status == LoanStatus.returned:
-            if (
-                self.collected_at is None
-                or self.due_at is None
-                or self.returned_at is None
-            ):
+            if self.collected_at is None or self.returned_at is None:
                 raise InvalidLoanError("Invalid dates for a returned loan")

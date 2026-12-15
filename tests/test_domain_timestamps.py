@@ -11,24 +11,31 @@ from src.domain.waitlist_subscription import WaitlistStatus, WaitlistSubscriptio
 from src.errors import InvalidLoanError
 
 
-def test_due_date_is_48_hours_after_collection_across_dst() -> None:
+@pytest.mark.parametrize(
+    "status", [LoanStatus.reserved, LoanStatus.collected, LoanStatus.returned]
+)
+def test_due_date_is_48_hours_after_reservation_across_dst(status: LoanStatus) -> None:
     """Accept 48 elapsed hours and reject a 47-hour local-calendar interval."""
-    collected_at = datetime(2026, 3, 28, 12, tzinfo=ZoneInfo("Europe/Lisbon"))
+    reserved_at = datetime(2026, 3, 28, 12, tzinfo=ZoneInfo("Europe/Lisbon"))
     due_at = datetime(2026, 3, 30, 12, tzinfo=UTC)
+    collected_at = reserved_at + timedelta(hours=1)
     loan = Loan(
         id=uuid4(),
         student_id="student",
         device_unit_id=uuid4(),
-        status=LoanStatus.collected,
-        reserved_at=collected_at,
-        collected_at=collected_at,
+        status=status,
+        reserved_at=reserved_at,
+        collected_at=None if status == LoanStatus.reserved else collected_at,
         due_at=due_at,
-        returned_at=None,
+        returned_at=due_at if status == LoanStatus.returned else None,
     )
     assert loan.due_at == due_at
 
     with pytest.raises(InvalidLoanError, match="Loan period must be two days"):
-        replace(loan, due_at=collected_at + timedelta(days=2))
+        replace(loan, due_at=reserved_at + timedelta(days=2))
+
+    with pytest.raises(InvalidLoanError, match="Loan period must be two days"):
+        replace(loan, due_at=None)  # type: ignore[arg-type]
 
 
 def test_collection_cannot_precede_reservation_in_a_repeated_hour() -> None:
@@ -42,7 +49,7 @@ def test_collection_cannot_precede_reservation_in_a_repeated_hour() -> None:
             status=LoanStatus.collected,
             reserved_at=datetime(2026, 10, 25, 1, 30, tzinfo=lisbon, fold=1),
             collected_at=datetime(2026, 10, 25, 1, 45, tzinfo=lisbon),
-            due_at=datetime(2026, 10, 27, 0, 45, tzinfo=UTC),
+            due_at=datetime(2026, 10, 27, 1, 30, tzinfo=UTC),
             returned_at=None,
         )
 

@@ -1,6 +1,6 @@
 """Store loan reservations in PostgreSQL."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
@@ -66,6 +66,8 @@ class PostgreSQLLoanRepository:
                     raise DeviceUnavailableError(
                         f"No available units for device model {device_model_id}"
                     )
+                reserved_at = datetime.now(UTC)
+                due_at = reserved_at + timedelta(hours=48)
 
                 # Create the domain loan so its rules validate the reservation.
                 loan = Loan(
@@ -73,8 +75,8 @@ class PostgreSQLLoanRepository:
                     student_id=student_id,
                     device_unit_id=device_unit_id,
                     status=LoanStatus.reserved,
-                    reserved_at=datetime.now(UTC),
-                    due_at=None,
+                    reserved_at=reserved_at,
+                    due_at=due_at,
                     collected_at=None,
                     returned_at=None,
                 )
