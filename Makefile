@@ -1,6 +1,6 @@
 # Run Ruff checks and manage the local Docker Compose environment.
 .DEFAULT_GOAL := help
-.PHONY: help lint lint-fix format format-check check test up down down-clean
+.PHONY: help lint lint-fix format format-check check test up down down-clean seed-local-students
 
 ## Variables
 COMPOSE_BUILD := docker compose build
@@ -42,6 +42,9 @@ down-clean: ## Stop services and remove volumes and orphans; deletes local datab
 
 alembic-upgrade: ## Apply Alembic migrations up to head (needs the db container)
 	$(COMPOSE_EXEC) -T api alembic -c /app/alembic.ini upgrade head
+
+seed-local-students: ## Seed local students.
+	$(COMPOSE_EXEC) -T postgres sh -c 'exec psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"' < scripts/seed_local_students.sql
 
 alembic-revision: ## Create a new Alembic revision (usage: make alembic-revision msg="your message")
 	uv run --locked alembic revision --autogenerate -m "$(msg)"
