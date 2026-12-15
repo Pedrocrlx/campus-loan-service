@@ -1,12 +1,13 @@
 """Read device unit availability from PostgreSQL."""
 
-from uuid import UUID
-
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
-from src.application.ports.device_unit_repository import DeviceUnitAvailability
+from src.adapters.postgresql.models import DeviceUnitRow, LoanRow
+from src.application.ports.device_unit_repository import (
+    DeviceModelAvailability,
+    DeviceUnitAvailability,
+)
 from src.domain.loan import LoanStatus
-from src.infrastructure.postgresql.models import DeviceUnitRow, LoanRow
 
 
 class PostgreSQLDeviceUnitRepository:
@@ -36,24 +37,25 @@ class PostgreSQLDeviceUnitRepository:
             .exists()
         )
 
-    async def count_available_by_model(self, device_model_id: UUID) -> int:
-        """Count available units for a model.
-
-        Args:
-            device_model_id: Identifier of the catalog model.
+    async def list_availability_by_model(self) -> list[DeviceModelAvailability]:
+        """Count available units for each model represented in inventory.
 
         Returns:
-            Number of units without an active loan.
+            Available unit count per inventory model, including zero counts.
         """
         query = (
-            sa.select(sa.func.count())
-            .select_from(DeviceUnitRow)
-            .where(
-                DeviceUnitRow.device_model_id == device_model_id,
-                ~self._active_loan_exists(),
+            sa.select(
+                DeviceUnitRow.device_model_id,
+                sa.func.count()
+                .filter(~self._active_loan_exists())
+                .label("available_count"),
             )
+            .group_by(DeviceUnitRow.device_model_id)
+            .order_by(DeviceUnitRow.device_model_id)
         )
-        return (await self.session.execute(query)).scalar_one()
+
+        rows = (await self.session.execute(query)).all()
+        return [DeviceModelAvailability(*row) for row in rows]
 
     async def list_availability(self) -> list[DeviceUnitAvailability]:
         """List all physical units with their current availability.

@@ -6,14 +6,16 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from sqlalchemy.ext.asyncio import async_sessionmaker
+from src.adapters.postgresql.device_unit_repository import (
+    PostgreSQLDeviceUnitRepository,
+)
+from src.adapters.postgresql.identity import database_engine
+from src.application.ports.device_unit_repository import DeviceModelAvailability
+from src.application.use_cases.count_device_model_avaiability import CountDeviceModel
 from src.application.use_cases.list_device_unit_availability import (
     DeviceUnitAvailability,
     ListDeviceUnitAvailability,
 )
-from src.infrastructure.postgresql.device_unit_repository import (
-    PostgreSQLDeviceUnitRepository,
-)
-from src.infrastructure.postgresql.identity import database_engine
 
 
 @asynccontextmanager
@@ -42,7 +44,7 @@ async def health_check() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/device-units/availability")
+@app.get("/device-unit/availability")
 async def list_device_unit_availability(
     request: Request,
 ) -> list[DeviceUnitAvailability]:
@@ -57,3 +59,20 @@ async def list_device_unit_availability(
     async with request.app.state.sessions() as session:
         repository = PostgreSQLDeviceUnitRepository(session)
         return await ListDeviceUnitAvailability(repository).execute()
+
+
+@app.get("/device-model/availability")
+async def list_device_model_availability(
+    request: Request,
+) -> list[DeviceModelAvailability]:
+    """List physical device units and their current availability.
+
+    Args:
+        request: Request providing access to the application session factory.
+
+    Returns:
+        One availability record per physical unit.
+    """
+    async with request.app.state.sessions() as session:
+        repository = PostgreSQLDeviceUnitRepository(session)
+        return await CountDeviceModel(repository).execute()

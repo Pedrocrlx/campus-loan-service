@@ -5,7 +5,7 @@ import os
 from alembic import context
 from sqlalchemy import create_engine, pool
 from sqlalchemy.engine import Connection
-from src.infrastructure.postgresql.models import Base
+from src.adapters.postgresql.models import Base
 
 
 def run_migrations(connection: Connection) -> None:

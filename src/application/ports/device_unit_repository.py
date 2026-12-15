@@ -20,17 +20,27 @@ class DeviceUnitAvailability:
     available: bool
 
 
+@dataclass(frozen=True)
+class DeviceModelAvailability:
+    """Describe the available physical unit count for a model.
+
+    Attributes:
+        device_model_id: Identifier of the catalog model.
+        available_count: Number of available physical units, which may be zero.
+    """
+
+    device_model_id: UUID
+    available_count: int
+
+
 class DeviceUnitRepository(Protocol):
     """Provide inventory queries required by the application."""
 
-    async def count_available_by_model(self, device_model_id: UUID) -> int:
-        """Count units of a device model currently eligible for reservation.
-
-        Args:
-            device_model_id: Identifier of the catalog device model.
+    async def list_availability_by_model(self) -> list[DeviceModelAvailability]:
+        """Count available units for each model represented in inventory.
 
         Returns:
-            The current number of eligible units, or zero when none exist.
+            Available unit count per inventory model, including zero counts.
         """
         ...
 
