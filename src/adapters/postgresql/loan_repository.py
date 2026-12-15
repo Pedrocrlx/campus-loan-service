@@ -1,0 +1,85 @@
+"""Store loan reservations in PostgreSQL."""
+
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncSession
+from src.adapters.postgresql.device_unit_repository import (
+    PostgreSQLDeviceUnitRepository,
+)
+from src.adapters.postgresql.models import DeviceUnitRow, LoanRow
+from src.domain.loan import Loan, LoanStatus
+from src.errors import DeviceUnavailableError
+
+
+class PostgreSQLLoanRepository:
+    """Create loan reservations in PostgreSQL."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        """Initialize the repository with a database session.
+
+        Args:
+            session: Session used to run database operations.
+        """
+        self.session = session
+
+    async def reserve_available_unit(
+        self, student_id: str, device_model_id: UUID
+    ) -> Loan:
+        """Reserve an available unit for an existing student.
+
+        The student must already exist in the database.
+
+        Args:
+            student_id: Identifier of the existing student.
+            device_model_id: Identifier of the requested device model.
+
+        Returns:
+            The reservation after the transaction commits.
+
+        Raises:
+            DeviceUnavailableError: If no unlocked available unit is found.
+        """
+        async with self.session.begin():
+            query = (
+                sa.select(DeviceUnitRow.id)
+                .where(
+                    DeviceUnitRow.device_model_id == device_model_id,
+                    ~PostgreSQLDeviceUnitRepository._active_loan_exists(),
+                )
+                .limit(1)
+                .with_for_update(skip_locked=True)
+            )
+
+            device_unit_id = (await self.session.execute(query)).scalar_one_or_none()
+
+            if device_unit_id is None:
+                raise DeviceUnavailableError(
+                    f"No available units for device model {device_model_id}"
+                )
+
+            loan = Loan(
+                id=uuid4(),
+                student_id=student_id,
+                device_unit_id=device_unit_id,
+                status=LoanStatus.reserved,
+                reserved_at=datetime.now(UTC),
+                due_at=None,
+                collected_at=None,
+                returned_at=None,
+            )
+
+            self.session.add(
+                LoanRow(
+                    id=loan.id,
+                    student_id=loan.student_id,
+                    device_unit_id=loan.device_unit_id,
+                    status=loan.status,
+                    reserved_at=loan.reserved_at,
+                    due_at=loan.due_at,
+                    collected_at=loan.collected_at,
+                    returned_at=loan.returned_at,
+                )
+            )
+        return loan

@@ -17,3 +17,7 @@ class InvalidLoanError(ValueError):
 
         self.message = message
         super().__init__(self.message)
+
+
+class DeviceUnavailableError(Exception):
+    """Indicate that no device unit is available for reservation."""
