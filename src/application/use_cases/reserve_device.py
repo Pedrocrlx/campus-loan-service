@@ -1,11 +1,14 @@
 """Provide the use case for reserving a device unit."""
 
+import logging
 from uuid import UUID
 
 from src.application.ports.loan_repository import (
     LoanRepository,
 )
 from src.domain.loan import Loan
+
+logger = logging.getLogger(__name__)
 
 
 class ReserveDevice:
@@ -29,4 +32,15 @@ class ReserveDevice:
         Returns:
             The persisted loan for the assigned unit.
         """
-        return await self.repository.reserve_available_unit(student_id, device_model_id)
+        logger.debug(
+            "Attempting reservation | device_model_id=%s",
+            device_model_id,
+        )
+        loan = await self.repository.reserve_available_unit(student_id, device_model_id)
+        logger.info(
+            "Reservation created | loan_id=%s | device_model_id=%s | device_unit_id=%s",
+            loan.id,
+            device_model_id,
+            loan.device_unit_id,
+        )
+        return loan
