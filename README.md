@@ -32,6 +32,17 @@ Interactive API documentation is available at `http://127.0.0.1:8000/docs`.
 `GET /device-units/availability` lists physical units and their current
 availability. Availability can change before a reservation is made.
 
+## Logging
+
+The API writes logs to stdout. Run `docker compose logs -f api` to follow them.
+
+- `INFO` (default) logs startup, shutdown, successful reservations and requests
+  rejected because no unit is available (HTTP 409).
+- Set `LOGGING_HANDLER_LEVEL=DEBUG` to also see each reservation attempt.
+
+Dedicated logs for database outages and unexpected errors are still pending,
+along with request IDs and timings.
+
 ## Local PostgreSQL
 
 Run the following commands to start the API and PostgreSQL 17, then apply the
