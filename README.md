@@ -32,6 +32,26 @@ Interactive API documentation is available at `http://127.0.0.1:8000/docs`.
 `GET /device-units/availability` lists physical units and their current
 availability. Availability can change before a reservation is made.
 
+## Tests
+
+Run `make test` for the unit and HTTP tests. Both run without a database.
+
+- **Unit tests** check the 48-hour deadline, student IDs, collection and return
+  dates, and when a waitlist notification can be recorded. They also cover
+  empty inventory, availability counts, successful reservations and failures
+  such as timeouts or another student taking the unit.
+- **HTTP tests** check that `GET /health` returns 200 and `POST /loan` returns
+  422 for missing or invalid fields and 409 when no unit is available.
+
+Run `make test-integration` for the **PostgreSQL integration tests**. This
+requires Docker and OpenSSL. The tests apply migrations to a temporary
+PostgreSQL 17 database and check saved reservations, availability, rollback
+after a failed reservation and how the service handles locked units.
+
+One test sends two requests for the last unit at the same time. It checks that
+one student receives 201, the other receives 409, and the database contains
+exactly one reservation for that unit.
+
 ## Logging
 
 The API writes logs to stdout. Run `docker compose logs -f api` to follow them.
