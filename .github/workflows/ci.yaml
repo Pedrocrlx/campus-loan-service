@@ -34,8 +34,18 @@ jobs:
         run: make lint
       - name: Ruff format check
         run: make format-check
-      - name: Run pytest
+      - name: Unit and HTTP tests
         run: make test
+      - name: PostgreSQL 17 integration tests
+        run: make test-integration
+        env:
+          PYTEST_ADDOPTS: --junitxml=integration.xml -o junit_family=legacy
+      - name: Save integration results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-results
+          path: integration.xml
 
   build:
     name: Build runtime image
