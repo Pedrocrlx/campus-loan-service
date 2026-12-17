@@ -1,0 +1,5 @@
+subscription_id = "Azure account subscription_id"
+container_apps_location = "austriaeast"
+postgresql_location     = "denmarkeast"
+postgresql_admin_login= "Username used for admin on PostreSQL server"
+postgresql_admin_password="Admin password on PostgreSQL server"
