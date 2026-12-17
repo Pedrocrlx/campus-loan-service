@@ -1,6 +1,6 @@
 # Run Ruff checks and manage the local Docker Compose environment.
 .DEFAULT_GOAL := help
-.PHONY: help lint lint-fix format format-check check test up down down-clean seed-local-students
+.PHONY: help lint lint-fix format format-check check test test-integration up down down-clean seed-local-students
 
 ## Variables
 COMPOSE_BUILD := docker compose build
@@ -26,8 +26,11 @@ format-check: ## Check formatting without changing files.
 
 check: lint format-check ## Run lint and formatting checks.
 
-test: ## Run the test suite with pytest.
-	uv run --locked pytest
+test: ## Run isolated unit and HTTP tests.
+	uv run --locked pytest tests --ignore=tests/test_postgresql_reservations.py --cov=src --cov-report=term-missing
+
+test-integration: ## Run migrations and integration tests in disposable PostgreSQL 17.
+	sh scripts/test_integration.sh
 
 up: ## Build and start the API and its dependencies.
 	$(COMPOSE_UP) --build --detach --wait api
