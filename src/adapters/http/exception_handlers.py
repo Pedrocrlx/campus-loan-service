@@ -18,3 +18,40 @@ async def device_unavailable_handler(
         status_code=409,
         content={"message": "No units available for this device model."},
     )
+
+
+async def unknown_student_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Return a safe response when the requested student does not exist.
+
+    Args:
+        request: Incoming HTTP request.
+        exc: Application exception raised during the request.
+
+    Returns:
+        HTTP 422 response describing the invalid student.
+    """
+    logger.info("%s %s - unknown student", request.method, request.url.path)
+    return JSONResponse(status_code=422, content={"message": "Student does not exist."})
+
+
+async def reservation_unavailable_handler(
+    request: Request, exc: Exception
+) -> JSONResponse:
+    """Return a safe response when reservation is temporarily unavailable.
+
+    Args:
+        request: Incoming HTTP request.
+        exc: Application exception raised during the request.
+
+    Returns:
+        HTTP 503 response describing the temporary failure.
+    """
+    logger.warning(
+        "%s %s - reservation temporarily unavailable", request.method, request.url.path
+    )
+    return JSONResponse(
+        status_code=503,
+        content={
+            "message": "Reservation could not be confirmed. Check your reservations before retrying."
+        },
+    )

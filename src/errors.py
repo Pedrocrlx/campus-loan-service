@@ -21,3 +21,11 @@ class InvalidLoanError(ValueError):
 
 class DeviceUnavailableError(Exception):
     """Indicate that no device unit is available for reservation."""
+
+
+class UnknownStudentError(Exception):
+    """Indicate that the student does not exist."""
+
+
+class ReservationUnavailableError(Exception):
+    """Indicate that a reservation cannot be safely completed right now."""

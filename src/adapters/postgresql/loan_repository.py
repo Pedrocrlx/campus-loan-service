@@ -4,15 +4,20 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
-from psycopg.errors import UniqueViolation
-from sqlalchemy.exc import IntegrityError
+from psycopg.errors import ForeignKeyViolation, UniqueViolation
+from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.adapters.postgresql.device_unit_repository import (
     PostgreSQLDeviceUnitRepository,
 )
 from src.adapters.postgresql.models import DeviceUnitRow, LoanRow
 from src.domain.loan import Loan, LoanStatus
-from src.errors import DeviceUnavailableError
+from src.errors import (
+    DeviceUnavailableError,
+    ReservationUnavailableError,
+    UnknownStudentError,
+)
 
 
 class PostgreSQLLoanRepository:
@@ -43,29 +48,12 @@ class PostgreSQLLoanRepository:
         Raises:
             DeviceUnavailableError: If no unlocked available unit is found
                 or another reservation takes the selected unit.
+            UnknownStudentError: If the student does not exist.
+            ReservationUnavailableError: If the reservation cannot be completed safely.
         """
         try:
             async with self.session.begin():
-                # Find an available unit and lock it for this transaction.
-                query = (
-                    sa.select(DeviceUnitRow.id)
-                    .where(
-                        DeviceUnitRow.device_model_id == device_model_id,
-                        ~PostgreSQLDeviceUnitRepository._active_loan_exists(),
-                    )
-                    .limit(1)
-                    # Skip units locked by other transactions instead of waiting.
-                    .with_for_update(skip_locked=True)
-                )
-
-                device_unit_id = (
-                    await self.session.execute(query)
-                ).scalar_one_or_none()
-
-                if device_unit_id is None:
-                    raise DeviceUnavailableError(
-                        f"No available units for device model {device_model_id}"
-                    )
+                device_unit_id = await self._lock_available_unit(device_model_id)
                 reserved_at = datetime.now(UTC)
                 due_at = reserved_at + timedelta(hours=48)
 
@@ -97,6 +85,11 @@ class PostgreSQLLoanRepository:
 
         except IntegrityError as error:
             if (
+                isinstance(error.orig, ForeignKeyViolation)
+                and error.orig.diag.constraint_name == "loans_student_id_fkey"
+            ):
+                raise UnknownStudentError from error
+            if (
                 isinstance(error.orig, UniqueViolation)
                 and error.orig.diag.constraint_name == "uq_loans_active_unit"
             ):
@@ -104,5 +97,36 @@ class PostgreSQLLoanRepository:
                     f"No available units for device model {device_model_id}"
                 ) from error
             raise
+        except (OperationalError, InterfaceError, PoolTimeout) as error:
+            raise ReservationUnavailableError from error
         # The transaction commits when the block exits successfully.
         return loan
+
+    async def _lock_available_unit(self, device_model_id: UUID) -> UUID:
+        """Lock and return an eligible unit for the requested model.
+
+        Args:
+            device_model_id: Identifier of the requested device model.
+
+        Returns:
+            The unit identifier after availability is rechecked under lock.
+
+        Raises:
+            DeviceUnavailableError: If no unlocked eligible unit remains.
+        """
+        available = sa.select(DeviceUnitRow.id).where(
+            DeviceUnitRow.device_model_id == device_model_id,
+            ~PostgreSQLDeviceUnitRepository._active_loan_exists(),
+        )
+        while True:
+            query = available.limit(1).with_for_update(skip_locked=True)
+            candidate = (await self.session.execute(query)).scalar_one_or_none()
+            if candidate is None:
+                raise DeviceUnavailableError(
+                    f"No available units for device model {device_model_id}"
+                )
+            # READ COMMITTED gives this statement a fresh snapshot after the lock.
+            recheck = available.where(DeviceUnitRow.id == candidate)
+            if (await self.session.execute(recheck)).scalar_one_or_none() is not None:
+                return candidate
+            available = available.where(DeviceUnitRow.id != candidate)

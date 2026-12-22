@@ -91,6 +91,8 @@ async def create_reservation(request: Request, body: CreateReservationRequest) -
     Raises:
         DeviceUnavailableError: If no unit can be reserved for the requested model.
         InvalidLoanError: If the student identifier is blank.
+        UnknownStudentError: If the student does not exist.
+        ReservationUnavailableError: If the reservation cannot be completed safely.
     """
     async with request.app.state.sessions() as session:
         repository = PostgreSQLLoanRepository(session)

@@ -2,12 +2,13 @@
 
 import asyncio
 import os
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 import psycopg
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Response
 from psycopg.errors import UniqueViolation
 from psycopg.rows import dict_row
 from src import main
@@ -191,13 +192,22 @@ async def test_reserving_a_model_without_units_returns_409(api, db):
     assert loans == []
 
 
-async def test_unknown_student_does_not_block_the_next_reservation(api, db):
+async def test_unknown_student_does_not_block_the_next_reservation(
+    api: AsyncClient, db: psycopg.Connection[dict[str, object]]
+) -> None:
+    """Verify an unknown student cannot prevent a later valid reservation.
+
+    Args:
+        api: Client for the application under test.
+        db: PostgreSQL connection used to inspect persisted loans.
+    """
     model = uuid4()
     unit = add_unit(db, model)
     unknown_student = str(uuid4())
 
     failure = await reserve(api, unknown_student, model)
-    assert failure.is_error
+    assert failure.status_code == 422
+    assert failure.json() == {"message": "Student does not exist."}
     assert get_loans_for_unit(db, unit) == []
 
     success = await reserve(api, add_student(db), model)
@@ -215,42 +225,60 @@ def test_database_rejects_two_active_loans_for_the_same_unit(db):
     assert get_loans_for_unit(db, unit) == original
 
 
-async def test_only_one_student_can_reserve_the_last_unit(api, db, record_property):
+async def test_only_one_student_can_reserve_the_last_unit(
+    api: AsyncClient,
+    db: psycopg.Connection[dict[str, object]],
+    record_property: Callable[[str, object], None],
+) -> None:
+    """Verify twenty concurrent requests produce exactly one reservation.
+
+    Args:
+        api: Client for the application under test.
+        db: PostgreSQL connection used to inspect persisted loans.
+        record_property: Pytest fixture recording test evidence.
+    """
     # Arrange
     model = uuid4()
     unit = add_unit(db, model)
-    first_student = add_student(db)
-    second_student = add_student(db)
-    start_together = asyncio.Barrier(2)
+    students = [add_student(db) for _ in range(20)]
+    start_together = asyncio.Barrier(len(students))
 
-    async def request_loan(student):
-        # Wait until both students are ready to send their requests.
+    async def request_loan(student: str) -> Response:
+        """Send a reservation after all students are ready.
+
+        Args:
+            student: Identifier of the requesting student.
+
+        Returns:
+            The HTTP response to the reservation request.
+        """
         await start_together.wait()
         return await reserve(api, student, model)
 
     # Act
     async with asyncio.timeout(10):
-        first, second = await asyncio.gather(
-            request_loan(first_student),
-            request_loan(second_student),
+        responses = await asyncio.gather(
+            *(request_loan(student) for student in students)
         )
 
     # Assert
-    statuses = sorted([first.status_code, second.status_code])
+    statuses = sorted(response.status_code for response in responses)
     loans = get_loans_for_unit(db, unit)
     record_property("statuses", str(statuses))
     record_property("saved_loans", len(loans))
-    assert statuses == [201, 409]
+    assert statuses == [201] + [409] * 19
     assert len(loans) == 1
 
     saved = loans[0]
     assert saved["status"] == "reserved"
-    if first.status_code == 201:
-        assert saved["student_id"] == first_student
-        assert str(saved["id"]) == first.json()["id"]
-    else:
-        assert saved["student_id"] == second_student
-        assert str(saved["id"]) == second.json()["id"]
+    winner_index = next(
+        i for i, response in enumerate(responses) if response.status_code == 201
+    )
+    winner = responses[winner_index].json()
+    assert saved["student_id"] == students[winner_index]
+    assert str(saved["id"]) == winner["id"]
+    assert winner["student_id"] == students[winner_index]
+    assert winner["device_unit_id"] == str(unit)
 
     counts = await get_available_counts(api)
     assert counts[str(model)] == 0

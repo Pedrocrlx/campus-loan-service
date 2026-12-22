@@ -5,11 +5,13 @@ from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
+from httpx import ASGITransport, AsyncClient
 from psycopg.errors import ForeignKeyViolation, UniqueViolation
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.adapters.postgresql.loan_repository import PostgreSQLLoanRepository
 from src.errors import DeviceUnavailableError
+from src.main import app
 
 pytestmark = pytest.mark.anyio
 
@@ -47,7 +49,7 @@ async def test_unit_taken_by_another_student_is_unavailable():
     ("database_error", "constraint"),
     [
         (UniqueViolation, "loans_pkey"),
-        (ForeignKeyViolation, "loans_student_id_fkey"),
+        (ForeignKeyViolation, "loans_device_unit_id_fkey"),
     ],
 )
 async def test_reservation_keeps_unrelated_database_errors(database_error, constraint):
@@ -57,3 +59,60 @@ async def test_reservation_keeps_unrelated_database_errors(database_error, const
         await repository.reserve_available_unit("student", uuid4())
 
     assert caught.value is error
+
+
+@pytest.mark.parametrize("fail_on_commit", [False, True])
+async def test_database_failure_returns_temporary_unavailability(
+    monkeypatch: pytest.MonkeyPatch,
+    fail_on_commit: bool,
+) -> None:
+    """Return a safe HTTP 503 response when the database fails.
+
+    Args:
+        monkeypatch: Fixture for replacing the database session factory.
+        fail_on_commit: Whether the failure occurs during transaction commit.
+    """
+    session = AsyncMock(spec=AsyncSession)
+    session.__aenter__.return_value = session
+    error = OperationalError(None, None, OSError())
+    if fail_on_commit:
+        session.execute.return_value = Mock()
+        session.execute.return_value.scalar_one_or_none.return_value = uuid4()
+        session.begin.return_value.__aexit__.side_effect = error
+    else:
+        session.execute.side_effect = error
+    monkeypatch.setattr(
+        app.state, "sessions", Mock(return_value=session), raising=False
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False),
+        base_url="http://test",
+    ) as api:
+        response = await api.post(
+            "/loan", json={"student_id": "student", "device_model_id": str(uuid4())}
+        )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "message": "Reservation could not be confirmed. Check your reservations before retrying."
+    }
+
+
+async def test_skips_candidate_that_becomes_occupied_before_lock() -> None:
+    """Retry selection when a candidate becomes occupied before it is locked."""
+    first, second = uuid4(), uuid4()
+    session = AsyncMock(spec=AsyncSession)
+    session.execute.return_value = Mock()
+    session.execute.return_value.scalar_one_or_none.side_effect = [
+        first,
+        None,
+        second,
+        second,
+    ]
+    repository = PostgreSQLLoanRepository(session)
+
+    loan = await repository.reserve_available_unit("student", uuid4())
+
+    assert loan.device_unit_id == second
+    session.add.assert_called_once()
+    assert session.add.call_args.args[0].device_unit_id == second

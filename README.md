@@ -41,16 +41,18 @@ Run `make test` for the unit and HTTP tests. Both run without a database.
   empty inventory, availability counts, successful reservations and failures
   such as timeouts or another student taking the unit.
 - **HTTP tests** check that `GET /health` returns 200 and `POST /loan` returns
-  422 for missing or invalid fields and 409 when no unit is available.
+  422 for invalid fields, 409 when no unit is available, and 503 when the
+  reservation cannot be confirmed.
 
 Run `make test-integration` for the **PostgreSQL integration tests**. This
 requires Docker and OpenSSL. The tests apply migrations to a temporary
 PostgreSQL 17 database and check saved reservations, availability, rollback
-after a failed reservation and how the service handles locked units.
+after a failed reservation, HTTP 422 for an unknown student, and how the service
+handles locked units.
 
-One test sends two requests for the last unit at the same time. It checks that
-one student receives 201, the other receives 409, and the database contains
-exactly one reservation for that unit.
+One test sends 20 requests for the last unit at the same time. It checks that
+one student receives 201, the other 19 receive 409, and the database contains
+exactly one reservation matching the successful response.
 
 ## Logging
 
