@@ -7,7 +7,8 @@ from uuid import uuid4
 import pytest
 from httpx import ASGITransport, AsyncClient
 from psycopg.errors import ForeignKeyViolation, UniqueViolation
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.adapters.postgresql.loan_repository import PostgreSQLLoanRepository
 from src.errors import ActiveStudentModelLoanError, DeviceUnavailableError
@@ -75,19 +76,29 @@ async def test_reservation_keeps_unrelated_database_errors(database_error, const
 
 
 @pytest.mark.parametrize("fail_on_commit", [False, True])
+@pytest.mark.parametrize(
+    "error",
+    [
+        OperationalError(None, None, OSError()),
+        InterfaceError(None, None, OSError()),
+        PoolTimeout(),
+        TimeoutError(),
+    ],
+)
 async def test_database_failure_returns_temporary_unavailability(
     monkeypatch: pytest.MonkeyPatch,
     fail_on_commit: bool,
+    error: Exception,
 ) -> None:
     """Return a safe HTTP 503 response when the database fails.
 
     Args:
         monkeypatch: Fixture for replacing the database session factory.
         fail_on_commit: Whether the failure occurs during transaction commit.
+        error: Exception raised by the database operation.
     """
     session = AsyncMock(spec=AsyncSession)
     session.__aenter__.return_value = session
-    error = OperationalError(None, None, OSError())
     if fail_on_commit:
         session.execute.return_value = Mock()
         session.execute.return_value.scalar_one_or_none.return_value = uuid4()
@@ -109,6 +120,10 @@ async def test_database_failure_returns_temporary_unavailability(
     assert response.json() == {
         "message": "Reservation could not be confirmed. Check your reservations before retrying."
     }
+    session.begin.assert_called_once()
+    session.begin.return_value.__aexit__.assert_awaited_once()
+    if not fail_on_commit:
+        session.execute.assert_awaited_once()
 
 
 async def test_skips_candidate_that_becomes_occupied_before_lock() -> None:

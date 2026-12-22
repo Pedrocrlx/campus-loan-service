@@ -102,7 +102,7 @@ class PostgreSQLLoanRepository:
                         f"No available units for device model {device_model_id}"
                     ) from error
             raise
-        except (OperationalError, InterfaceError, PoolTimeout) as error:
+        except (OperationalError, InterfaceError, PoolTimeout, TimeoutError) as error:
             raise ReservationUnavailableError from error
         # The transaction commits when the block exits successfully.
         return loan

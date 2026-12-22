@@ -11,6 +11,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient, Response
 from psycopg.errors import UniqueViolation
 from psycopg.rows import dict_row
+from sqlalchemy import text
 from src import main
 
 pytestmark = pytest.mark.anyio
@@ -399,6 +400,50 @@ async def test_student_can_reserve_a_unit_after_the_lock_is_released(api, db):
 
     retry = await reserve(api, student, model)
     assert retry.status_code == 201
+
+
+async def test_reservation_succeeds_after_postgresql_lock_timeout_is_released(
+    api: AsyncClient, db: psycopg.Connection[dict[str, object]]
+) -> None:
+    """Allow a later HTTP reservation after a PostgreSQL lock timeout and rollback.
+
+    Args:
+        api: Client for the application under test.
+        db: PostgreSQL connection used to inspect persisted loans.
+    """
+    student = add_student(db)
+    model = uuid4()
+    unit = add_unit(db, model)
+
+    # Return the configured connection to this test's fresh application pool.
+    async with main.app.state.sessions.begin() as session:
+        await session.execute(text("SET lock_timeout = '250ms'"))
+
+    with db.transaction(force_rollback=True):
+        # The loan's foreign key check waits for this lock during the insert.
+        db.execute("SELECT id FROM students WHERE id=%s FOR UPDATE", (student,))
+        async with asyncio.timeout(5):
+            failure = await reserve(api, student, model)
+
+        assert failure.status_code == 503
+        assert failure.json() == {
+            "message": (
+                "Reservation could not be confirmed. "
+                "Check your reservations before retrying."
+            )
+        }
+        assert get_loans_for_unit(db, unit) == []
+
+    async with asyncio.timeout(5):
+        retry = await reserve(api, student, model)
+
+    assert retry.status_code == 201
+    assert UUID(retry.json()["device_unit_id"]) == unit
+    loans = get_loans_for_unit(db, unit)
+    assert len(loans) == 1
+    assert str(loans[0]["id"]) == retry.json()["id"]
+    assert loans[0]["student_id"] == student
+    assert loans[0]["status"] == "reserved"
 
 
 async def test_concurrent_reservations_for_same_student_and_model_create_one_loan(
