@@ -8,6 +8,25 @@ from fastapi.responses import JSONResponse
 logger = logging.getLogger(__name__)
 
 
+async def active_student_model_loan_handler(
+    request: Request, exc: Exception
+) -> JSONResponse:
+    """Return a conflict when the student already has an active model loan.
+
+    Args:
+        request: Incoming HTTP request.
+        exc: Application exception raised during the request.
+
+    Returns:
+        HTTP 409 response describing the conflict.
+    """
+    logger.info("%s %s - active student model loan", request.method, request.url.path)
+    return JSONResponse(
+        status_code=409,
+        content={"message": "Student already has an active loan for this model."},
+    )
+
+
 async def device_unavailable_handler(
     request: Request,
     exc: Exception,

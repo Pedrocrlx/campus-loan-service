@@ -10,7 +10,7 @@ from psycopg.errors import ForeignKeyViolation, UniqueViolation
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.adapters.postgresql.loan_repository import PostgreSQLLoanRepository
-from src.errors import DeviceUnavailableError
+from src.errors import ActiveStudentModelLoanError, DeviceUnavailableError
 from src.main import app
 
 pytestmark = pytest.mark.anyio
@@ -34,12 +34,25 @@ def repository_that_fails_on_save(database_error, constraint):
     return PostgreSQLLoanRepository(session), error
 
 
-async def test_unit_taken_by_another_student_is_unavailable():
-    repository, error = repository_that_fails_on_save(
-        UniqueViolation, "uq_loans_active_unit"
-    )
+@pytest.mark.parametrize(
+    ("constraint", "expected_error"),
+    [
+        ("uq_loans_active_unit", DeviceUnavailableError),
+        ("uq_active_loan_student_model", ActiveStudentModelLoanError),
+    ],
+)
+async def test_reservation_conflict_is_mapped_to_domain_error(
+    constraint: str, expected_error: type[Exception]
+) -> None:
+    """Map each active-loan uniqueness conflict to its corresponding domain error.
 
-    with pytest.raises(DeviceUnavailableError) as caught:
+    Args:
+        constraint: PostgreSQL constraint violated when saving the reservation.
+        expected_error: Domain error raised for the constraint violation.
+    """
+    repository, error = repository_that_fails_on_save(UniqueViolation, constraint)
+
+    with pytest.raises(expected_error) as caught:
         await repository.reserve_available_unit("student", uuid4())
 
     assert caught.value.__cause__ is error
@@ -49,7 +62,7 @@ async def test_unit_taken_by_another_student_is_unavailable():
     ("database_error", "constraint"),
     [
         (UniqueViolation, "loans_pkey"),
-        (ForeignKeyViolation, "loans_device_unit_id_fkey"),
+        (ForeignKeyViolation, "fk_loans_unit_model"),
     ],
 )
 async def test_reservation_keeps_unrelated_database_errors(database_error, constraint):

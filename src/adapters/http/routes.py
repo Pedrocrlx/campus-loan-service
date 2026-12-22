@@ -89,6 +89,8 @@ async def create_reservation(request: Request, body: CreateReservationRequest) -
         reservation.
 
     Raises:
+        ActiveStudentModelLoanError: If the student already has an active loan
+            for the requested model.
         DeviceUnavailableError: If no unit can be reserved for the requested model.
         InvalidLoanError: If the student identifier is blank.
         UnknownStudentError: If the student does not exist.

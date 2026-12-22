@@ -32,6 +32,10 @@ Interactive API documentation is available at `http://127.0.0.1:8000/docs`.
 `GET /device-units/availability` lists physical units and their current
 availability. Availability can change before a reservation is made.
 
+A student may have at most one active loan (`reserved` or `collected`) for a
+given model. A second reservation returns HTTP 409; a returned loan permits a
+new reservation, and active loans for different models are allowed.
+
 ## Tests
 
 Run `make test` for the unit and HTTP tests. Both run without a database.
@@ -80,6 +84,11 @@ set `API_PORT` to change the host port. The local defaults are documented in
 [.env.example](.env.example). Set
 `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, or
 `POSTGRES_PASSWORD` to override the corresponding local setting.
+
+Migration `0003` fails without deleting data if existing active loans violate
+the student/model rule. Resolve those conflicts before retrying the migration.
+Coordinate the application and migration deployment: older application versions
+cannot write loans after this migration.
 
 For commands run on the host, set `DATABASE_URL` to the SQLAlchemy URL using
 the matching database name, user, password, and published port. With the Compose defaults:

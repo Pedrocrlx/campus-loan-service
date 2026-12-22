@@ -23,5 +23,9 @@ class LoanRepository(Protocol):
 
         Returns:
             The persisted loan in reserved status for the assigned unit.
+
+        Raises:
+            ActiveStudentModelLoanError: If the student already has an active
+                loan for the requested model.
         """
         ...

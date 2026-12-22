@@ -8,6 +8,9 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from src.domain.loan import LoanStatus
 from src.domain.waitlist_subscription import WaitlistStatus
 
+ACTIVE_LOAN_STATUSES = (LoanStatus.reserved, LoanStatus.collected)
+ACTIVE_LOAN_STATUS = sa.column("status", sa.Enum(LoanStatus)).in_(ACTIVE_LOAN_STATUSES)
+
 
 class Base(DeclarativeBase):
     """Collect SQLAlchemy metadata for the Loan Service database."""
@@ -36,6 +39,9 @@ class DeviceUnitRow(Base):
     """
 
     __tablename__ = "device_units"
+    __table_args__ = (
+        sa.UniqueConstraint("id", "device_model_id", name="uq_device_units_id_model"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
     device_model_id: Mapped[UUID] = mapped_column(index=True)
@@ -48,6 +54,7 @@ class LoanRow(Base):
         id: Identifier of the loan.
         student_id: Identifier of the student borrowing the unit.
         device_unit_id: Identifier of the assigned physical unit.
+        device_model_id: Catalog model of the assigned physical unit.
         status: Current stage of the loan.
         reserved_at: Time when the reservation was created.
         collected_at: Time when staff recorded collection, if collected.
@@ -57,6 +64,18 @@ class LoanRow(Base):
 
     __tablename__ = "loans"
     __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["device_unit_id", "device_model_id"],
+            ["device_units.id", "device_units.device_model_id"],
+            name="fk_loans_unit_model",
+        ),
+        sa.Index(
+            "uq_active_loan_student_model",
+            "student_id",
+            "device_model_id",
+            unique=True,
+            postgresql_where=ACTIVE_LOAN_STATUS,
+        ),
         sa.CheckConstraint(
             "(status = 'reserved' AND collected_at IS NULL "
             "AND returned_at IS NULL) OR "
@@ -82,13 +101,14 @@ class LoanRow(Base):
             "uq_loans_active_unit",
             "device_unit_id",
             unique=True,
-            postgresql_where=sa.text("status IN ('reserved', 'collected')"),
+            postgresql_where=ACTIVE_LOAN_STATUS,
         ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
     student_id: Mapped[str] = mapped_column(sa.ForeignKey("students.id"))
-    device_unit_id: Mapped[UUID] = mapped_column(sa.ForeignKey("device_units.id"))
+    device_unit_id: Mapped[UUID]
+    device_model_id: Mapped[UUID]
     status: Mapped[LoanStatus] = mapped_column(sa.Enum(LoanStatus, name="loan_status"))
     reserved_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
     collected_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))

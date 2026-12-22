@@ -40,6 +40,16 @@ Availability is the number of units for the requested model with no `reserved` o
 
 If no eligible unit remains, the reservation is rejected as unavailable. If persistence fails, the transaction rolls back and the application reports temporary unavailability.
 
+A student may have only one `reserved` or `collected` loan per model. A second
+reservation returns HTTP 409. Returned loans remain as history and permit a new
+reservation; active loans for different models are allowed. The loan stores its
+model ID, with a composite foreign key ensuring it matches the assigned unit.
+A partial unique index on student and model enforces the rule concurrently.
+Migration `0003` backfills model IDs and fails without deleting data if existing
+active loans conflict. Resolve those conflicts before retrying the migration.
+Deploy the migration and updated application together: older application
+versions cannot insert loans after the migration.
+
 ## Student identity and notifications
 
 `students.id` stores the validated Auth0 `sub` for the configured issuer. The Loan Service creates or refreshes the student record from the Auth0 profile when a student reserves or joins a waitlist. The authenticated request provides access to [Auth0 UserInfo](https://sus.auth0.com/docs/api/authentication/user-profile/get-user-info) with `openid` and `email` scopes. The service checks that the returned `sub` matches the validated token and uses the verified email address for `students.email`. This makes the address available when a staff member later records a collection or return. Staff accounts and permissions are managed in Auth0, and recording a collection or return needs no local staff row.

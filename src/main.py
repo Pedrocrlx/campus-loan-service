@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from src.adapters.http.exception_handlers import (
+    active_student_model_loan_handler,
     device_unavailable_handler,
     reservation_unavailable_handler,
     unknown_student_handler,
@@ -16,6 +17,7 @@ from src.adapters.http.routes import router
 from src.adapters.postgresql.identity import database_engine
 from src.config.logging import configure_logging
 from src.errors import (
+    ActiveStudentModelLoanError,
     DeviceUnavailableError,
     ReservationUnavailableError,
     UnknownStudentError,
@@ -45,6 +47,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Campus Loan Service", lifespan=lifespan)
+app.add_exception_handler(
+    ActiveStudentModelLoanError, active_student_model_loan_handler
+)
 app.add_exception_handler(
     DeviceUnavailableError,
     device_unavailable_handler,

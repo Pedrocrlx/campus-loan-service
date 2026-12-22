@@ -14,6 +14,7 @@ from src.adapters.postgresql.device_unit_repository import (
 from src.adapters.postgresql.models import DeviceUnitRow, LoanRow
 from src.domain.loan import Loan, LoanStatus
 from src.errors import (
+    ActiveStudentModelLoanError,
     DeviceUnavailableError,
     ReservationUnavailableError,
     UnknownStudentError,
@@ -46,6 +47,8 @@ class PostgreSQLLoanRepository:
             The reservation after the transaction commits.
 
         Raises:
+            ActiveStudentModelLoanError: If the student already has an active
+                loan for the requested model.
             DeviceUnavailableError: If no unlocked available unit is found
                 or another reservation takes the selected unit.
             UnknownStudentError: If the student does not exist.
@@ -75,6 +78,7 @@ class PostgreSQLLoanRepository:
                         id=loan.id,
                         student_id=loan.student_id,
                         device_unit_id=loan.device_unit_id,
+                        device_model_id=device_model_id,
                         status=loan.status,
                         reserved_at=loan.reserved_at,
                         due_at=loan.due_at,
@@ -89,13 +93,14 @@ class PostgreSQLLoanRepository:
                 and error.orig.diag.constraint_name == "loans_student_id_fkey"
             ):
                 raise UnknownStudentError from error
-            if (
-                isinstance(error.orig, UniqueViolation)
-                and error.orig.diag.constraint_name == "uq_loans_active_unit"
-            ):
-                raise DeviceUnavailableError(
-                    f"No available units for device model {device_model_id}"
-                ) from error
+            if isinstance(error.orig, UniqueViolation):
+                constraint = error.orig.diag.constraint_name
+                if constraint == "uq_active_loan_student_model":
+                    raise ActiveStudentModelLoanError from error
+                if constraint == "uq_loans_active_unit":
+                    raise DeviceUnavailableError(
+                        f"No available units for device model {device_model_id}"
+                    ) from error
             raise
         except (OperationalError, InterfaceError, PoolTimeout) as error:
             raise ReservationUnavailableError from error

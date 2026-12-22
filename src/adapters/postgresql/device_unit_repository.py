@@ -2,12 +2,11 @@
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
-from src.adapters.postgresql.models import DeviceUnitRow, LoanRow
+from src.adapters.postgresql.models import ACTIVE_LOAN_STATUSES, DeviceUnitRow, LoanRow
 from src.application.ports.device_unit_repository import (
     DeviceModelAvailability,
     DeviceUnitAvailability,
 )
-from src.domain.loan import LoanStatus
 
 
 class PostgreSQLDeviceUnitRepository:
@@ -32,7 +31,7 @@ class PostgreSQLDeviceUnitRepository:
             sa.select(1)
             .where(
                 LoanRow.device_unit_id == DeviceUnitRow.id,
-                LoanRow.status.in_((LoanStatus.reserved, LoanStatus.collected)),
+                LoanRow.status.in_(ACTIVE_LOAN_STATUSES),
             )
             .exists()
         )

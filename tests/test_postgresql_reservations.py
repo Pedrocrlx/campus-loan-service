@@ -56,14 +56,36 @@ def add_unit(db, model):
     return unit
 
 
-def add_loan(db, student, unit, status):
+def add_loan(
+    db: psycopg.Connection[dict[str, object]], student: str, unit: UUID, status: str
+) -> None:
+    """Insert a loan for the requested student, unit, and status.
+
+    Args:
+        db: PostgreSQL connection used to insert the loan.
+        student: Identifier of the borrowing student.
+        unit: Identifier of the assigned physical unit.
+        status: Loan lifecycle status to persist.
+    """
     db.execute(
         """
-        INSERT INTO loans (id,student_id,device_unit_id,status,reserved_at,due_at,collected_at,returned_at)
-        VALUES (%s,%s,%s,%s,now(),now()+interval '48 hours',
+        INSERT INTO loans (
+            id,student_id,device_unit_id,device_model_id,status,
+            reserved_at,due_at,collected_at,returned_at
+        )
+        VALUES (%s,%s,%s,(SELECT device_model_id FROM device_units WHERE id=%s),
+                %s,now(),now()+interval '48 hours',
                 CASE WHEN %s THEN now() END, CASE WHEN %s THEN now() END)
         """,
-        (uuid4(), student, unit, status, status != "reserved", status == "returned"),
+        (
+            uuid4(),
+            student,
+            unit,
+            unit,
+            status,
+            status != "reserved",
+            status == "returned",
+        ),
     )
 
 
@@ -284,6 +306,85 @@ async def test_only_one_student_can_reserve_the_last_unit(
     assert counts[str(model)] == 0
 
 
+@pytest.mark.parametrize("status", ["reserved", "collected"])
+async def test_student_cannot_reserve_same_model_with_active_loan(
+    api: AsyncClient, db: psycopg.Connection[dict[str, object]], status: str
+) -> None:
+    """Reject another reservation while the student's loan for the model is active.
+
+    Args:
+        api: Client for the application under test.
+        db: PostgreSQL connection used to inspect persisted loans.
+        status: Status of the existing active loan.
+    """
+    model = uuid4()
+    student = add_student(db)
+    unit = add_unit(db, model)
+    spare = add_unit(db, model)
+    add_loan(db, student, unit, status)
+    original = get_loans_for_unit(db, unit)
+
+    duplicate = await reserve(api, student, model)
+
+    assert duplicate.status_code == 409
+    assert duplicate.json() == {
+        "message": "Student already has an active loan for this model."
+    }
+    assert get_loans_for_unit(db, unit) == original
+    assert get_loans_for_unit(db, spare) == []
+
+    success = await reserve(api, add_student(db), model)
+    assert success.status_code == 201
+    assert UUID(success.json()["device_unit_id"]) == spare
+
+
+async def test_student_can_reserve_different_models(
+    api: AsyncClient, db: psycopg.Connection[dict[str, object]]
+) -> None:
+    """Allow active loans for different models for the same student.
+
+    Args:
+        api: Client for the application under test.
+        db: PostgreSQL connection used to inspect persisted loans.
+    """
+    student = add_student(db)
+    first, second = uuid4(), uuid4()
+    first_unit = add_unit(db, first)
+    second_unit = add_unit(db, second)
+
+    first_reservation = await reserve(api, student, first)
+    second_reservation = await reserve(api, student, second)
+
+    assert first_reservation.status_code == 201
+    assert UUID(first_reservation.json()["device_unit_id"]) == first_unit
+    assert second_reservation.status_code == 201
+    assert UUID(second_reservation.json()["device_unit_id"]) == second_unit
+
+
+async def test_student_can_reserve_same_model_after_return(
+    api: AsyncClient, db: psycopg.Connection[dict[str, object]]
+) -> None:
+    """Allow another reservation after the student's previous loan is returned.
+
+    Args:
+        api: Client for the application under test.
+        db: PostgreSQL connection used to inspect persisted loans.
+    """
+    student = add_student(db)
+    model = uuid4()
+    unit = add_unit(db, model)
+    add_loan(db, student, unit, "returned")
+
+    response = await reserve(api, student, model)
+
+    assert response.status_code == 201
+    assert UUID(response.json()["device_unit_id"]) == unit
+    loans = get_loans_for_unit(db, unit)
+    assert {loan["student_id"] for loan in loans} == {student}
+    assert {loan["status"] for loan in loans} == {"reserved", "returned"}
+    assert len(loans) == 2
+
+
 async def test_student_can_reserve_a_unit_after_the_lock_is_released(api, db):
     model = uuid4()
     student = add_student(db)
@@ -298,3 +399,34 @@ async def test_student_can_reserve_a_unit_after_the_lock_is_released(api, db):
 
     retry = await reserve(api, student, model)
     assert retry.status_code == 201
+
+
+async def test_concurrent_reservations_for_same_student_and_model_create_one_loan(
+    api: AsyncClient, db: psycopg.Connection[dict[str, object]]
+) -> None:
+    """Allow only one active loan when concurrent requests target the same student and model.
+
+    Args:
+        api: Client for the application under test.
+        db: PostgreSQL connection used to inspect persisted loans.
+    """
+    student = add_student(db)
+    model = uuid4()
+    units = [add_unit(db, model) for _ in range(3)]
+
+    async with asyncio.timeout(10):
+        responses = await asyncio.gather(*(reserve(api, student, model) for _ in units))
+
+    assert sorted(response.status_code for response in responses) == [201, 409, 409]
+    winner = next(
+        response.json() for response in responses if response.status_code == 201
+    )
+    loans = [loan for unit in units for loan in get_loans_for_unit(db, unit)]
+    assert len(loans) == 1
+    assert str(loans[0]["id"]) == winner["id"]
+    assert str(loans[0]["device_unit_id"]) == winner["device_unit_id"]
+    assert loans[0]["student_id"] == student
+    assert loans[0]["status"] == "reserved"
+
+    counts = await get_available_counts(api)
+    assert counts[str(model)] == len(units) - 1

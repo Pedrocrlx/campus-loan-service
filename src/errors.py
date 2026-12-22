@@ -23,6 +23,10 @@ class DeviceUnavailableError(Exception):
     """Indicate that no device unit is available for reservation."""
 
 
+class ActiveStudentModelLoanError(Exception):
+    """Indicate that the student already has an active loan for the model."""
+
+
 class UnknownStudentError(Exception):
     """Indicate that the student does not exist."""
 
