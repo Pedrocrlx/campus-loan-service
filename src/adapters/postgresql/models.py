@@ -130,6 +130,13 @@ class WaitlistSubscriptionRow(Base):
 
     __tablename__ = "waitlist_subscriptions"
     __table_args__ = (
+        sa.Index(
+            "uq_waitlist_pending_student_model",
+            "student_id",
+            "device_model_id",
+            unique=True,
+            postgresql_where=sa.text("status = 'pending'"),
+        ),
         sa.CheckConstraint(
             "(status = 'pending' AND notified_at IS NULL) OR "
             "(status = 'notified' AND notified_at IS NOT NULL "

@@ -33,3 +33,15 @@ class UnknownStudentError(Exception):
 
 class ReservationUnavailableError(Exception):
     """Indicate that a reservation cannot be safely completed right now."""
+
+
+class DeviceModelNotFoundError(Exception):
+    """Indicate that the device model is absent from inventory."""
+
+
+class DeviceModelAvailableError(Exception):
+    """Indicate that the device model has available units."""
+
+
+class PendingWaitlistSubscriptionError(Exception):
+    """Indicate that the student already has a pending subscription for the model."""
