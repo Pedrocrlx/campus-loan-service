@@ -9,7 +9,10 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from src.adapters.http.exception_handlers import (
     active_student_model_loan_handler,
+    device_model_available_handler,
+    device_model_not_found_handler,
     device_unavailable_handler,
+    pending_waitlist_subscription_handler,
     reservation_unavailable_handler,
     unknown_student_handler,
 )
@@ -18,7 +21,10 @@ from src.adapters.postgresql.identity import database_engine
 from src.config.logging import configure_logging
 from src.errors import (
     ActiveStudentModelLoanError,
+    DeviceModelAvailableError,
+    DeviceModelNotFoundError,
     DeviceUnavailableError,
+    PendingWaitlistSubscriptionError,
     ReservationUnavailableError,
     UnknownStudentError,
 )
@@ -56,4 +62,9 @@ app.add_exception_handler(
 )
 app.add_exception_handler(UnknownStudentError, unknown_student_handler)
 app.add_exception_handler(ReservationUnavailableError, reservation_unavailable_handler)
+app.add_exception_handler(DeviceModelNotFoundError, device_model_not_found_handler)
+app.add_exception_handler(DeviceModelAvailableError, device_model_available_handler)
+app.add_exception_handler(
+    PendingWaitlistSubscriptionError, pending_waitlist_subscription_handler
+)
 app.include_router(router)

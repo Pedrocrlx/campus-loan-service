@@ -74,3 +74,62 @@ async def reservation_unavailable_handler(
             "message": "Reservation could not be confirmed. Check your reservations before retrying."
         },
     )
+
+
+async def device_model_not_found_handler(
+    request: Request, exc: Exception
+) -> JSONResponse:
+    """Return 404 when the requested model is absent from inventory.
+
+    Args:
+        request: Incoming HTTP request.
+        exc: Application exception raised during the request.
+
+    Returns:
+        HTTP 404 response describing the missing model.
+    """
+    logger.info("%s %s - device model not found", request.method, request.url.path)
+    return JSONResponse(
+        status_code=404, content={"message": "Device model not found in inventory."}
+    )
+
+
+async def device_model_available_handler(
+    request: Request, exc: Exception
+) -> JSONResponse:
+    """Return 409 when the requested model has available units.
+
+    Args:
+        request: Incoming HTTP request.
+        exc: Application exception raised during the request.
+
+    Returns:
+        HTTP 409 response describing the available model.
+    """
+    logger.info("%s %s - device model available", request.method, request.url.path)
+    return JSONResponse(
+        status_code=409, content={"message": "Device model has available units."}
+    )
+
+
+async def pending_waitlist_subscription_handler(
+    request: Request, exc: Exception
+) -> JSONResponse:
+    """Return 409 when the student already has a pending subscription.
+
+    Args:
+        request: Incoming HTTP request.
+        exc: Application exception raised during the request.
+
+    Returns:
+        HTTP 409 response describing the duplicate subscription.
+    """
+    logger.info(
+        "%s %s - pending waitlist subscription exists", request.method, request.url.path
+    )
+    return JSONResponse(
+        status_code=409,
+        content={
+            "message": "Student already has a pending subscription for this device model."
+        },
+    )
