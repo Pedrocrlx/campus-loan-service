@@ -7,11 +7,13 @@ from src.adapters.http.schemas import (
     DeviceUnitAvailabilityResponse,
     HealthResponse,
     LoanResponse,
+    WaitlistResponse,
 )
 from src.adapters.postgresql.device_unit_repository import (
     PostgreSQLDeviceUnitRepository,
 )
 from src.adapters.postgresql.loan_repository import PostgreSQLLoanRepository
+from src.adapters.postgresql.waitlist_repository import PostgreSQLWaitlistRepository
 from src.application.ports.device_unit_repository import (
     DeviceModelAvailability,
     DeviceUnitAvailability,
@@ -21,7 +23,9 @@ from src.application.use_cases.list_device_unit_availability import (
     ListDeviceUnitAvailability,
 )
 from src.application.use_cases.reserve_device import ReserveDevice
+from src.application.use_cases.subscribe_to_waitlist import SubscribeToWaitlist
 from src.domain.loan import Loan
+from src.domain.waitlist_subscription import WaitlistSubscription
 
 router = APIRouter()
 
@@ -99,6 +103,35 @@ async def create_reservation(request: Request, body: CreateReservationRequest) -
     async with request.app.state.sessions() as session:
         repository = PostgreSQLLoanRepository(session)
         use_case = ReserveDevice(repository)
+        return await use_case.execute(
+            student_id=body.student_id,
+            device_model_id=body.device_model_id,
+        )
+
+
+@router.post("/waitlist", response_model=WaitlistResponse, status_code=201)
+async def create_waitlist_subscription(
+    request: Request, body: CreateReservationRequest
+) -> WaitlistSubscription:
+    """Subscribe a student to notifications when a unit becomes available.
+
+    Args:
+        request: Request providing access to the application session factory.
+        body: Student identifier and requested device model identifier.
+
+    Returns:
+        The saved pending waitlist subscription.
+
+    Raises:
+        DeviceModelNotFoundError: If the model is absent from inventory.
+        DeviceModelAvailableError: If the model has available units.
+        PendingWaitlistSubscriptionError: If the student already has a pending
+            subscription for the model.
+        UnknownStudentError: If the student does not exist.
+    """
+    async with request.app.state.sessions() as session:
+        repository = PostgreSQLWaitlistRepository(session)
+        use_case = SubscribeToWaitlist(repository)
         return await use_case.execute(
             student_id=body.student_id,
             device_model_id=body.device_model_id,

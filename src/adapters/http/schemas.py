@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 from src.domain.loan import LoanStatus
+from src.domain.waitlist_subscription import WaitlistStatus
 
 
 class HealthResponse(BaseModel):
@@ -58,3 +59,14 @@ class LoanResponse(BaseModel):
     due_at: datetime
     collected_at: datetime | None
     returned_at: datetime | None
+
+
+class WaitlistResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    student_id: str
+    device_model_id: UUID
+    status: WaitlistStatus
+    created_at: datetime
+    notified_at: datetime | None = None
