@@ -147,7 +147,7 @@ entry points.
 | [src/adapters/postgresql/loan_repository.py](src/adapters/postgresql/loan_repository.py) | Locks and reserves an eligible unit, persists the loan and translates database errors. |
 | [src/adapters/postgresql/device_unit_repository.py](src/adapters/postgresql/device_unit_repository.py) | Queries unit availability and counts available units per model. |
 | [src/adapters/postgresql/waitlist_repository.py](src/adapters/postgresql/waitlist_repository.py) | Runs waitlist transactions, checks pending subscriptions and persists new subscriptions. |
-| [src/adapters/postgresql/identity.py](src/adapters/postgresql/identity.py) | Creates the database engine and supports Azure database authentication. |
+| [src/adapters/postgresql/engine.py](src/adapters/postgresql/engine.py) | Creates the database engine and supports Azure database authentication. |
 
 ### Tests, database and operations
 

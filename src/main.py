@@ -17,7 +17,7 @@ from src.adapters.http.exception_handlers import (
     unknown_student_handler,
 )
 from src.adapters.http.routes import router
-from src.adapters.postgresql.identity import database_engine
+from src.adapters.postgresql.engine import database_engine
 from src.config.logging import configure_logging
 from src.errors import (
     ActiveStudentModelLoanError,

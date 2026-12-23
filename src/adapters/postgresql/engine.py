@@ -1,7 +1,7 @@
 """Open PostgreSQL connections with the Container App managed identity."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 import psycopg
@@ -14,7 +14,7 @@ POSTGRES_SCOPE = "https://ossrdbms-aad.database.windows.net/.default"
 @asynccontextmanager
 async def database_engine(
     url: str, client_id: str | None
-) -> AsyncIterator[AsyncEngine]:
+) -> AsyncGenerator[AsyncEngine]:
     """Manage a pool of connections for the configured environment.
 
     Args:
