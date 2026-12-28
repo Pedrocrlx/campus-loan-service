@@ -113,6 +113,45 @@ of `127.0.0.1` and the published host port.
 The seed inserts missing demo units by stable ID during migration. `make down`
 stops the server and preserves its data volume.
 
+## Deployment
+
+Follow the [QA deployment checklist](docs/spec.md) to prepare
+an existing environment and run the automated deployment.
+
+The workflow runs [scripts/deploy_qa_database.sh](scripts/deploy_qa_database.sh)
+in two phases under separately authenticated Azure identities.
+
+- `bash scripts/deploy_qa_database.sh bootstrap` runs as the bootstrap identity
+  before Alembic. It registers and checks the migration and runtime principals,
+  then grants database and schema access.
+- `bash scripts/deploy_qa_database.sh migrate` runs as the migration identity.
+  It applies Alembic, checks the database revision, and grants and verifies
+  runtime permissions. A failure stops deployment before the image update.
+
+Both phases require these inputs from the deployment workflow.
+
+- `APP` is `campus-loan-<target>`, using lowercase letters, digits and hyphens.
+- `PGHOST` comes from the Terraform PostgreSQL host output and must match
+  `$APP-psql.postgres.database.azure.com`.
+- `PGUSER` comes from the GitHub environment variable `PGUSER` and names the
+  migration PostgreSQL role.
+- `BOOTSTRAP_USER` comes from `BOOTSTRAP_PGUSER` and names the bootstrap
+  PostgreSQL role. It must differ from the migration and runtime roles.
+
+The bootstrap phase also requires `TENANT` from `AZURE_TENANT_ID`,
+`MIGRATION_ID` from `MIGRATION_OBJECT_ID` and `RUNTIME_ID` from the Terraform
+runtime identity output. These are UUIDs, and the migration and runtime object
+IDs must differ. The migrate phase requires `IMAGE` from the published workflow
+image, an immutable GHCR reference with a SHA-256 digest.
+
+The script fixes the database to `loan-data`,
+uses TLS certificate verification with the Ubuntu system CA bundle, and obtains
+a short-lived PostgreSQL token for each phase. See the
+[QA deployment checklist](docs/spec.md) for the corresponding environment
+variables and identity prerequisites. Legacy object owners must perform the
+one-off cleanup before transferring ownership. Coordinate cleanup and regranting
+runtime permissions to avoid an outage.
+
 ## Repository map
 
 The service follows ports and adapters. HTTP and PostgreSQL adapters call or
@@ -162,8 +201,8 @@ entry points.
 | [scripts/test_integration.sh](scripts/test_integration.sh) | Starts disposable PostgreSQL, applies migrations and runs database tests. |
 | [pyproject.toml](pyproject.toml), [uv.lock](uv.lock), [.python-version](.python-version), [Makefile](Makefile), [.pre-commit-config.yaml](.pre-commit-config.yaml) | Python dependencies and version, repeatable commands, linting, formatting and hooks. |
 | [Dockerfile](Dockerfile), [compose.yaml](compose.yaml), [.dockerignore](.dockerignore), [.gitignore](.gitignore) | Container build and local services, plus build and Git exclusions. |
-| [.github/workflows/ci.yaml](.github/workflows/ci.yaml), [cd.yaml](.github/workflows/cd.yaml) | CI checks and image build; the reusable CD workflow publishes the built image to GHCR on pushes to `main`. |
-| [terraform/](terraform/) | Azure resource configuration, variables, provider lock file and example variable values. The workflow above publishes an image; it does not deploy this Terraform configuration. |
+| [.github/workflows/ci.yaml](.github/workflows/ci.yaml), [cd.yaml](.github/workflows/cd.yaml), [deploy-environment.yml](.github/workflows/deploy-environment.yml) | CI, image publication and reusable environment deployment. |
+| [terraform/](terraform/) | Azure resource configuration, variables, provider lock file and example variable values. Terraform provisions and updates environment infrastructure during deployment. |
 | [docs/mvp-definition.md](docs/mvp-definition.md), [docs/postgresql-data-model.md](docs/postgresql-data-model.md), [data-model-V.1.png](docs/data-model-V.1.png), [data-model-V.2.png](docs/data-model-V.2.png) | MVP scope, data model notes and diagrams. |
 
 ## Follow a reservation request

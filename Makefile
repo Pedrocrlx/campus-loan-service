@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 .PHONY: help lint lint-fix format format-check check test test-integration up down down-clean seed-local-students
 
-## Variables
+## Compose Variables
 COMPOSE_BUILD := docker compose build
 COMPOSE_EXEC := docker compose exec
 COMPOSE_RUN := docker compose run --rm
@@ -54,3 +54,23 @@ alembic-revision: ## Create a new Alembic revision (usage: make alembic-revision
 
 enter-db: ## Straight access to database service.
 	$(COMPOSE_EXEC) postgres sh -c 'exec psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
+## --- Terraform ---
+
+## Terraform Variables
+TERRAFORM_CHANGE_DIR := terraform -chdir=terraform
+
+tfvars: ## Copy tfvars.example and create the terraform.tfvars.
+	cp ./terraform/terraform.tfvars.example terraform.tfvars
+
+init: ## Initialize a new or existing Terraform working directory.
+	$(TERRAFORM_CHANGE_DIR) init
+
+validate: ## Validate the configuration files in a directory.
+	$(TERRAFORM_CHANGE_DIR) validate
+
+plan: validate ## Run the validate command and generates a speculative execution plan-(main.tfplan).
+	$(TERRAFORM_CHANGE_DIR) plan -out main.tfplan
+
+apply: ## Creates or updates infrastructure according to Terraform configuration files.
+	$(TERRAFORM_CHANGE_DIR) apply main.tfplan

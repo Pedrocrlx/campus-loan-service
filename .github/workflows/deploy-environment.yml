@@ -1,0 +1,176 @@
+name: Deploy environment
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+      image:
+        required: true
+        type: string
+
+jobs:
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: ${{ inputs.target }}
+    runs-on: loan-${{ inputs.target }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      APP: campus-loan-${{ inputs.target }}
+      IMAGE: ${{ inputs.image }}
+      TENANT: ${{ vars.AZURE_TENANT_ID }}
+      PGDATABASE: loan-data
+      PGUSER: ${{ vars.PGUSER }}
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
+      PGCONNECT_TIMEOUT: "20"
+      BOOTSTRAP_USER: ${{ vars.BOOTSTRAP_PGUSER }}
+      MIGRATION_ID: ${{ vars.MIGRATION_OBJECT_ID }}
+      MIGRATION_CLIENT: ${{ vars.MIGRATION_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: Validate deployment inputs
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [[ "$IMAGE" == "ghcr.io/${GITHUB_REPOSITORY,,}@sha256:"* ]]
+          [[ -n "$PGUSER" && -n "$BOOTSTRAP_USER" && -n "$MIGRATION_ID" ]]
+          [[ "$PGUSER" != "$BOOTSTRAP_USER" && "$PGUSER" != "$APP-identity" ]]
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$IMAGE"
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Validate deployment identities
+        run: |
+          az ad sp show --id "$MIGRATION_CLIENT" --output json |
+            jq -e --arg id "$MIGRATION_ID" --arg name "$PGUSER" '
+              .id == $id and .displayName == $name
+            '
+      - name: Check infrastructure changes
+        working-directory: terraform
+        env:
+          ARM_USE_OIDC: "true"
+          ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          STATE_ACCOUNT: ${{ vars.TF_STATE_ACCOUNT }}
+          TF_VAR_environment: ${{ inputs.target }}
+          TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          TF_VAR_container_apps_location: ${{ vars.CONTAINER_APPS_LOCATION }}
+          TF_VAR_postgresql_location: ${{ vars.POSTGRESQL_LOCATION }}
+          TF_VAR_postgresql_entra_admin_name: ${{ vars.POSTGRESQL_ENTRA_ADMIN_NAME }}
+          TF_VAR_postgresql_entra_admin_object_id: ${{ vars.POSTGRESQL_ENTRA_ADMIN_OBJECT_ID }}
+          TF_VAR_postgresql_entra_admin_type: ${{ vars.POSTGRESQL_ENTRA_ADMIN_TYPE }}
+          TF_VAR_postgresql_admin_login: ${{ vars.POSTGRESQL_ADMIN_LOGIN }}
+          TF_VAR_postgresql_admin_password: ${{ secrets.POSTGRESQL_ADMIN_PASSWORD }}
+          TF_VAR_postgresql_allowed_ips: ${{ vars.POSTGRESQL_ALLOWED_IPS }}
+        run: |
+          : "${TF_VAR_postgresql_admin_password:?}" "${STATE_ACCOUNT:?}"
+          export TF_VAR_image_tag="build-$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+          terraform init -input=false -lockfile=readonly \
+            -backend-config="storage_account_name=$STATE_ACCOUNT" \
+            -backend-config="key=loan-$TF_VAR_environment.tfstate"
+          terraform validate
+          plan="$RUNNER_TEMP/loan.tfplan"
+          trap 'rm -f "$plan"' EXIT
+          terraform plan -input=false -lock-timeout=3m -out="$plan"
+          terraform show -json "$plan" | jq -e '
+            .resource_changes |
+            any(.address == "azurerm_postgresql_flexible_server_active_directory_administrator.loan"
+                and .change.actions == ["no-op"]) and
+            any(.address == "azurerm_container_app.loan" and .change.actions == ["no-op"]) and
+            all(.type == "azurerm_postgresql_flexible_server_firewall_rule" or
+                (.change.actions | index("delete") == null))
+          '
+          terraform apply -input=false -lock-timeout=3m "$plan"
+          host=$(terraform output -raw postgresql_host)
+          runtime=$(terraform output -raw runtime_object_id)
+          url=$(terraform output -raw url)
+          [[ "$host" == "$APP-psql.postgres.database.azure.com" && -n "$runtime" && "$url" == https://* ]]
+          {
+            echo "PGHOST=$host"
+            echo "RUNTIME_ID=$runtime"
+            echo "APP_URL=$url"
+          } >> "$GITHUB_ENV"
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.BOOTSTRAP_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Register database principals
+        run: bash scripts/deploy_qa_database.sh bootstrap
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.MIGRATION_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Migrate database
+        run: bash scripts/deploy_qa_database.sh migrate
+      - name: Verify database connectivity
+        run: |
+          curl -fsS --retry 5 --max-time 30 "$APP_URL/device-unit/availability" | jq -e 'type == "array"'
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Update application image
+        run: |
+          az containerapp update --resource-group "$APP-rg" \
+            --name "$APP" --container-name web --image "$IMAGE" --output none
+          for _ in {1..30}; do
+            if az containerapp show -g "$APP-rg" -n "$APP" -o json | jq -e --arg image "$IMAGE" '
+              .properties | .latestRevisionName != null and .latestRevisionName == .latestReadyRevisionName
+              and any(.template.containers[]; .name == "web" and .image == $image)
+            '; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+      - name: Verify deployment
+        run: |
+          curl -fsS --retry 5 --max-time 30 "$APP_URL/health" | jq -e '.status == "ok"'
+          curl -fsS --retry 5 --max-time 30 "$APP_URL/device-unit/availability" | jq -e 'type == "array"'
+      - if: inputs.target == 'qa'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.MIGRATION_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Verify QA reservations
+        if: inputs.target == 'qa'
+        env:
+          QA_APP_URL: ${{ env.APP_URL }}
+        run: |
+          : "${QA_APP_URL:?}"
+          uv sync --locked
+          PGPASSWORD=$(az account get-access-token --resource-type oss-rdbms --query accessToken -o tsv)
+          echo "::add-mask::$PGPASSWORD"
+          export PGPASSWORD
+          uv run --no-sync pytest -v --junitxml=qa.xml -o junit_family=legacy \
+            tests/test_postgresql_reservations.py::test_qa_reservations
+          grep -q 'skipped="0"' qa.xml
+          grep -q 'name="saved_loans" value="1"' qa.xml
+      - if: always() && inputs.target == 'qa' && hashFiles('qa.xml') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-reservations
+          path: qa.xml
+          if-no-files-found: error
+          overwrite: true

@@ -4,6 +4,7 @@ import asyncio
 import os
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import psycopg
@@ -226,16 +227,28 @@ async def test_unknown_student_does_not_block_the_next_reservation(
     """
     model = uuid4()
     unit = add_unit(db, model)
-    unknown_student = str(uuid4())
-
-    failure = await reserve(api, unknown_student, model)
-    assert failure.status_code == 422
-    assert failure.json() == {"message": "Student does not exist."}
-    assert get_loans_for_unit(db, unit) == []
+    await check_unknown_student(api, db, model, unit)
 
     success = await reserve(api, add_student(db), model)
     assert success.status_code == 201
     assert UUID(success.json()["device_unit_id"]) == unit
+
+
+async def check_unknown_student(
+    api: AsyncClient, db: psycopg.Connection[dict[str, object]], model: UUID, unit: UUID
+) -> None:
+    """Verify that a failed reservation leaves the unit free.
+
+    Args:
+        api: Client for the reservation API.
+        db: Connection used to check for persisted loans.
+        model: Model requested by the unknown student.
+        unit: Only unit for this model.
+    """
+    failure = await reserve(api, str(uuid4()), model)
+    assert failure.status_code == 422
+    assert failure.json() == {"message": "Student does not exist."}
+    assert get_loans_for_unit(db, unit) == []
 
 
 def test_database_rejects_two_active_loans_for_the_same_unit(db):
@@ -260,10 +273,74 @@ async def test_only_one_student_can_reserve_the_last_unit(
         db: PostgreSQL connection used to inspect persisted loans.
         record_property: Pytest fixture recording test evidence.
     """
-    # Arrange
     model = uuid4()
     unit = add_unit(db, model)
     students = [add_student(db) for _ in range(20)]
+    await check_reservation_race(api, db, model, unit, students, record_property)
+
+
+async def test_qa_reservations(
+    request: pytest.FixtureRequest, record_property: Callable[[str, object], None]
+) -> None:
+    """Verify rollback and concurrent reservations through the QA API.
+
+    Args:
+        request: Pytest request used to verify explicit test selection.
+        record_property: Pytest fixture recording test evidence.
+    """
+    url = os.getenv("QA_APP_URL")
+    node_id = request.node.nodeid.partition("[")[0]
+    if not url or request.config.args != [node_id]:
+        pytest.skip("Set QA_APP_URL and select the QA test by its node ID")
+    target = urlsplit(url)
+    assert target.scheme == "https"
+    assert target.hostname and target.hostname.startswith("campus-loan-qa.")
+    assert target.hostname.endswith(".azurecontainerapps.io")
+    with psycopg.connect("", autocommit=True, row_factory=dict_row) as db:
+        assert db.info.host == "campus-loan-qa-psql.postgres.database.azure.com"
+        assert db.info.dbname == "loan-data"
+        async with AsyncClient(base_url=url, timeout=30) as api:
+            model = uuid4()
+            with db.transaction():
+                unit = add_unit(db, model)
+                students = [add_student(db) for _ in range(20)]
+            try:
+                await check_unknown_student(api, db, model, unit)
+                await check_reservation_race(
+                    api, db, model, unit, students, record_property
+                )
+            finally:
+                with db.transaction():
+                    db.execute(
+                        "DELETE FROM loans WHERE device_unit_id=%s "
+                        "AND device_model_id=%s AND student_id=ANY(%s)",
+                        (unit, model, students),
+                    )
+                    db.execute(
+                        "DELETE FROM device_units WHERE id=%s AND device_model_id=%s",
+                        (unit, model),
+                    )
+                    db.execute("DELETE FROM students WHERE id=ANY(%s)", (students,))
+
+
+async def check_reservation_race(
+    api: AsyncClient,
+    db: psycopg.Connection[dict[str, object]],
+    model: UUID,
+    unit: UUID,
+    students: list[str],
+    record_property: Callable[[str, object], None],
+) -> None:
+    """Confirm exactly one reservation wins the last available unit.
+
+    Args:
+        api: Client for the reservation API.
+        db: Connection used to inspect persisted loans.
+        model: Device model shared by all requests.
+        unit: Only unit available for this model.
+        students: Twenty students competing for the unit.
+        record_property: Pytest fixture recording test evidence.
+    """
     start_together = asyncio.Barrier(len(students))
 
     async def request_loan(student: str) -> Response:

@@ -4,6 +4,10 @@ on: workflow_call
 
 jobs:
   publish:
+    permissions:
+      packages: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -16,6 +20,7 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Push runtime image
+        id: push
         run: |
           tag="build-${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
           image="ghcr.io/${GITHUB_REPOSITORY,,}:$tag"
@@ -23,3 +28,27 @@ jobs:
           docker tag campus-loan-service:ci "$image"
           docker push "$image"
           echo "Published \`$image\`" >> "$GITHUB_STEP_SUMMARY"
+          digest=$(docker image inspect "$image" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "${image%:*}@sha256:")
+          echo "image=$digest" >> "$GITHUB_OUTPUT"
+
+  qa:
+    needs: publish
+    uses: ./.github/workflows/deploy-environment.yml
+    with:
+      target: qa
+      image: ${{ needs.publish.outputs.image }}
+
+  staging:
+    if: vars.ENABLE_PROMOTION == 'true'
+    needs: [publish, qa]
+    uses: ./.github/workflows/deploy-environment.yml
+    with:
+      target: staging
+      image: ${{ needs.publish.outputs.image }}
+
+  production:
+    needs: [publish, staging]
+    uses: ./.github/workflows/deploy-environment.yml
+    with:
+      target: production
+      image: ${{ needs.publish.outputs.image }}
