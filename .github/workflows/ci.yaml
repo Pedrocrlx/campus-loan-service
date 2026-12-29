@@ -71,7 +71,7 @@ jobs:
           overwrite: true
 
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/qa-infrastructure')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/qa-infrastructure')
     needs: build
     permissions:
       packages: write
