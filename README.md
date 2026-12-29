@@ -115,42 +115,7 @@ stops the server and preserves its data volume.
 
 ## Deployment
 
-Follow the [QA deployment checklist](docs/spec.md) to prepare
-an existing environment and run the automated deployment.
-
-The workflow runs [scripts/deploy_qa_database.sh](scripts/deploy_qa_database.sh)
-in two phases under separately authenticated Azure identities.
-
-- `bash scripts/deploy_qa_database.sh bootstrap` runs as the bootstrap identity
-  before Alembic. It registers and checks the migration and runtime principals,
-  then grants database and schema access.
-- `bash scripts/deploy_qa_database.sh migrate` runs as the migration identity.
-  It applies Alembic, checks the database revision, and grants and verifies
-  runtime permissions. A failure stops deployment before the image update.
-
-Both phases require these inputs from the deployment workflow.
-
-- `APP` is `campus-loan-<target>`, using lowercase letters, digits and hyphens.
-- `PGHOST` comes from the Terraform PostgreSQL host output and must match
-  `$APP-psql.postgres.database.azure.com`.
-- `PGUSER` comes from the GitHub environment variable `PGUSER` and names the
-  migration PostgreSQL role.
-- `BOOTSTRAP_USER` comes from `BOOTSTRAP_PGUSER` and names the bootstrap
-  PostgreSQL role. It must differ from the migration and runtime roles.
-
-The bootstrap phase also requires `TENANT` from `AZURE_TENANT_ID`,
-`MIGRATION_ID` from `MIGRATION_OBJECT_ID` and `RUNTIME_ID` from the Terraform
-runtime identity output. These are UUIDs, and the migration and runtime object
-IDs must differ. The migrate phase requires `IMAGE` from the published workflow
-image, an immutable GHCR reference with a SHA-256 digest.
-
-The script fixes the database to `loan-data`,
-uses TLS certificate verification with the Ubuntu system CA bundle, and obtains
-a short-lived PostgreSQL token for each phase. See the
-[QA deployment checklist](docs/spec.md) for the corresponding environment
-variables and identity prerequisites. Legacy object owners must perform the
-one-off cleanup before transferring ownership. Coordinate cleanup and regranting
-runtime permissions to avoid an outage.
+Follow the [first QA deployment runbook](docs/first-qa-deployment.md) for the internal Container App phase. The [previous QA deployment checklist](docs/spec.md) is historical and superseded for this phase.
 
 ## Repository map
 

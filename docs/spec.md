@@ -1,5 +1,7 @@
 # QA deployment checklist
 
+**Historical:** superseded for the first QA deployment phase by the [first QA deployment runbook](first-qa-deployment.md).
+
 Checked items exist in the workflow. Deployment and acceptance remain unverified.
 On 28 December 2026, `/health` returned 200 and availability returned 13 records.
 See [QA evidence](https://app.notion.com/p/444f0fdef6b981b6867bcfd79590be24).

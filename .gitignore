@@ -14,3 +14,6 @@ __pycache__/
 *.tfvars.json
 
 .coverage
+
+# Local bootstrap backend configuration
+/terraform/bootstrap/backend.tf

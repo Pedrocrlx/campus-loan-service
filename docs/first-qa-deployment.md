@@ -1,3 +1,148 @@
-# First automated QA deployment
+# First QA deployment
 
-Follow the [QA deployment checklist](spec.md) for preparation, configuration and verification.
+This phase deploys an internal Azure Container App without a database. Choose
+one bootstrap path below, inventory existing resources and identities, and resolve
+ownership conflicts before applying. The operator needs permission to create
+resource groups, storage and managed identities, and assign roles. Choose a
+globally unique storage account name and confirm that `austriaeast` supports
+Azure Container Apps in the subscription.
+
+Authenticate and register the providers before either provisioning path:
+
+```sh
+az login
+az account set --subscription '<subscription-id>'
+az provider register --namespace Microsoft.App --wait
+az provider register --namespace Microsoft.Storage --wait
+az provider register --namespace Microsoft.ManagedIdentity --wait
+```
+
+### Existing bootstrap state in a fresh clone
+
+Before the first local `terraform init`, sign in to the correct subscription and
+check whether `bootstrap/loan-bootstrap.tfstate` already exists in the state
+account. For example, with operator data access:
+
+```sh
+az storage blob exists --account-name '<state-account-name>' --container-name bootstrap --name loan-bootstrap.tfstate --auth-mode login
+```
+
+If it exists, copy `terraform/bootstrap/backend.tf.example` to
+`terraform/bootstrap/backend.tf` and initialize directly against that account
+from `terraform/bootstrap`:
+
+```sh
+terraform init -backend-config='storage_account_name=<state-account-name>'
+terraform plan
+```
+
+Use the existing remote state for subsequent operations; never apply again with
+new local state. Investigate access failures before deciding the state is absent.
+
+### Terraform bootstrap
+
+Copy `terraform/bootstrap/terraform.tfvars.example` to a local variables file and
+fill in the subscription ID, tenant ID, globally unique storage account name and
+GitHub `owner/repository`. The example account name is illustrative and may already
+be taken. From `terraform/bootstrap`, initialize with local state, then run
+`terraform fmt -check`, `terraform validate`, `terraform test` and
+`terraform plan`; review the plan before `terraform apply`. Bootstrap owns both
+`campus-loan-tfstate-rg` and `campus-loan-qa-rg`; the workload reads the latter
+as a data source.
+
+The operator needs Storage Blob Data Contributor on the state account to access
+both private containers. Use the same operator identity for subsequent plans;
+the operator role assignment is protected by `prevent_destroy`. The user-assigned
+identity `campus-loan-qa-deployer` resides in the state
+resource group. Its federated credential is `azurerm_federated_identity_credential.qa`.
+Its principal ID receives Contributor on the QA resource group and Storage Blob Data Contributor only on the `tfstate` container. Allow
+role assignments time to propagate. GitHub receives no management permissions on
+the state resource group. State can contain sensitive information;
+restrict access and do not publish it.
+
+After applying, securely back up the local state outside Git. Copy
+`backend.tf.example` to `backend.tf` in `terraform/bootstrap`, then migrate the
+state using the selected account name:
+
+```sh
+terraform init -migrate-state -backend-config='storage_account_name=<state-account-name>'
+terraform plan
+```
+
+Confirm the migration succeeded and the fresh plan reports no changes before
+removing any local backup according to the operator's retention policy. The
+bootstrap backend uses container `bootstrap` and key `loan-bootstrap.tfstate`;
+the workload uses `tfstate/loan-qa.tfstate`. The copied backend file is ignored
+by Git. Copy the four uppercase Terraform outputs to the matching GitHub
+variables below.
+
+### Manual alternative
+
+The operator can provision the same resources manually instead of applying the
+bootstrap root. Create `campus-loan-tfstate-rg` and `campus-loan-qa-rg` in the
+chosen region, a StorageV2 account with TLS 1.2 minimum and public blob access
+disabled, and private containers `tfstate` and `bootstrap`. Grant the operator
+Storage Blob Data Contributor on the storage account before creating containers.
+Create the user-assigned managed identity `campus-loan-qa-deployer` in the
+state resource group and configure a federated credential with issuer `https://token.actions.githubusercontent.com`, audience
+`api://AzureADTokenExchange`, and subject
+`repo:<owner>/<repository>:environment:qa`. Assign the identity principal ID
+Contributor on `campus-loan-qa-rg` and Storage Blob Data Contributor on the
+`tfstate` container only. Do not grant GitHub management permissions on the state resource group.
+Record the identity client ID, tenant ID,
+subscription ID and storage account name for GitHub configuration.
+
+Allow time for role assignments to propagate. Create the GitHub environment
+`qa`, restrict its deployment branches to `main`, and configure these environment
+variables:
+
+| Variable | Value |
+| --- | --- |
+| `AZURE_CLIENT_ID` | Managed identity client ID. |
+| `AZURE_TENANT_ID` | Entra tenant ID. |
+| `AZURE_SUBSCRIPTION_ID` | Azure subscription ID. |
+| `TF_STATE_ACCOUNT` | State storage account name. |
+
+The GHCR image must be anonymously pullable by Azure Container Apps. Verify
+anonymous access to the exact published digest before deployment; arrange access
+through the package owner if it fails. Do not change package visibility as part
+of this procedure.
+
+```sh
+skopeo inspect --no-creds 'docker://ghcr.io/<owner>/<image>@sha256:<digest>'
+```
+
+For local Terraform commands, set `ARM_SUBSCRIPTION_ID` to the subscription ID,
+`TF_STATE_ACCOUNT` to the state account name and `TF_VAR_image` to the immutable
+image reference. `make init` configures the backend; `make plan` reads the
+checked-in `terraform/qa.tfvars.example` region configuration.
+
+After bootstrap, a push to `main` triggers CI and deployment. Inspect the plan
+and apply results. Azure's readiness probe checks `/health`, and the pipeline
+checks the latest ready revision and internal ingress. Compare the image digest
+configured on that revision with the published digest:
+
+```sh
+az containerapp show --resource-group campus-loan-qa-rg --name campus-loan-qa \
+  --query 'properties.latestReadyRevisionName' --output tsv
+az containerapp revision show --resource-group campus-loan-qa-rg --name campus-loan-qa \
+  --revision '<latest-ready-revision-name>' --query 'properties.template.containers[].image' --output tsv
+```
+
+Initially there is no other application in the environment. As an optional
+application-only check, open the portal console in a running replica and run:
+
+```sh
+python -c 'import urllib.request; print(urllib.request.urlopen("http://localhost:8000/health").status)'
+```
+
+This checks the app locally but does not check ingress. Once another app exists
+in the same Container Apps environment, run the following there to check the
+internal HTTPS endpoint:
+
+```sh
+curl --fail --show-error 'https://<internal-app-fqdn>/health'
+```
+
+Record the revision, digest and available smoke-test results. Investigate any
+mismatch or failure before calling the deployment verified.

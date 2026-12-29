@@ -35,20 +35,4 @@ jobs:
     needs: publish
     uses: ./.github/workflows/deploy-environment.yml
     with:
-      target: qa
-      image: ${{ needs.publish.outputs.image }}
-
-  staging:
-    if: vars.ENABLE_PROMOTION == 'true'
-    needs: [publish, qa]
-    uses: ./.github/workflows/deploy-environment.yml
-    with:
-      target: staging
-      image: ${{ needs.publish.outputs.image }}
-
-  production:
-    needs: [publish, staging]
-    uses: ./.github/workflows/deploy-environment.yml
-    with:
-      target: production
       image: ${{ needs.publish.outputs.image }}
