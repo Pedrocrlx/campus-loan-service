@@ -27,3 +27,23 @@ variable "github_repository" {
     error_message = "Use the GitHub owner/repository format."
   }
 }
+
+variable "github_owner_id" {
+  type    = string
+  default = "100964693"
+
+  validation {
+    condition     = can(regex("^[1-9][0-9]*$", var.github_owner_id))
+    error_message = "Use the numeric GitHub owner ID."
+  }
+}
+
+variable "github_repository_id" {
+  type    = string
+  default = "1449613988"
+
+  validation {
+    condition     = can(regex("^[1-9][0-9]*$", var.github_repository_id))
+    error_message = "Use the numeric GitHub repository ID."
+  }
+}

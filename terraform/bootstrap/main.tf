@@ -80,12 +80,16 @@ resource "azurerm_user_assigned_identity" "qa" {
   location            = azurerm_resource_group.state.location
 }
 
+locals {
+  github_slug = split("/", var.github_repository)
+}
+
 resource "azurerm_federated_identity_credential" "qa" {
   user_assigned_identity_id = azurerm_user_assigned_identity.qa.id
   name                      = "github-qa"
   issuer                    = "https://token.actions.githubusercontent.com"
   audience                  = ["api://AzureADTokenExchange"]
-  subject                   = "repo:${var.github_repository}:environment:qa"
+  subject                   = "repo:${local.github_slug[0]}@${var.github_owner_id}/${local.github_slug[1]}@${var.github_repository_id}:environment:qa"
 }
 
 resource "azurerm_role_assignment" "qa_state" {

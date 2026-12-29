@@ -44,7 +44,18 @@ new local state. Investigate access failures before deciding the state is absent
 Copy `terraform/bootstrap/terraform.tfvars.example` to a local variables file and
 fill in the subscription ID, tenant ID, globally unique storage account name and
 GitHub `owner/repository`. The example account name is illustrative and may already
-be taken. From `terraform/bootstrap`, initialize with local state, then run
+be taken.
+
+The immutable OIDC subject includes numeric owner and repository IDs. The example
+sets `github_owner_id` to `100964693` and `github_repository_id` to `1449613988`
+for this repository; replace them when deploying another repository. See GitHub’s
+[immutable subject claims documentation](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims).
+
+```sh
+gh api 'repos/Pedrocrlx/campus-loan-service' --jq '{github_owner_id: .owner.id, github_repository_id: .id}'
+```
+
+From `terraform/bootstrap`, initialize with local state, then run
 `terraform fmt -check`, `terraform validate`, `terraform test` and
 `terraform plan`; review the plan before `terraform apply`. Bootstrap owns both
 `campus-loan-tfstate-rg` and `campus-loan-qa-rg`; the workload reads the latter
@@ -86,7 +97,7 @@ Storage Blob Data Contributor on the storage account before creating containers.
 Create the user-assigned managed identity `campus-loan-qa-deployer` in the
 state resource group and configure a federated credential with issuer `https://token.actions.githubusercontent.com`, audience
 `api://AzureADTokenExchange`, and subject
-`repo:<owner>/<repository>:environment:qa`. Assign the identity principal ID
+`repo:Pedrocrlx@100964693/campus-loan-service@1449613988:environment:qa`. Assign the identity principal ID
 Contributor on `campus-loan-qa-rg` and Storage Blob Data Contributor on the
 `tfstate` container only. Do not grant GitHub management permissions on the state resource group.
 Record the identity client ID, tenant ID,

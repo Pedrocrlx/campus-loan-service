@@ -22,7 +22,9 @@ other deployments; use one provisioning path per deployment.
 - [x] Create the user-assigned managed identity `campus-loan-qa-deployer` in the
   state resource group and `azurerm_federated_identity_credential.qa`
   with issuer `https://token.actions.githubusercontent.com`, audience
-  `api://AzureADTokenExchange` and subject `repo:<owner>/<repository>:environment:qa`.
+  `api://AzureADTokenExchange` and subject `repo:Pedrocrlx@100964693/campus-loan-service@1449613988:environment:qa`. The
+  owner and repository IDs default to `100964693` and `1449613988`; update them
+  for another repository. See [GitHub immutable subject claims](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims).
 - [x] Grant the deployer Storage Blob Data Contributor on the QA container.
   Grant Contributor on `campus-loan-qa-rg` only. Bootstrap owns both resource
   groups; the workload reads the QA group as a data source. Grant the operator

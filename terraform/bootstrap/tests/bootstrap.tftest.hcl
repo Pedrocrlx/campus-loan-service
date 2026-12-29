@@ -43,7 +43,7 @@ variables {
   tenant_id            = "22222222-2222-2222-2222-222222222222"
   location             = "austriaeast"
   storage_account_name = "loanstate123"
-  github_repository    = "example/loan-service"
+  github_repository    = "Pedrocrlx/campus-loan-service"
 }
 
 run "private_state_storage" {
@@ -91,9 +91,24 @@ run "qa_oidc" {
       azurerm_federated_identity_credential.qa.user_assigned_identity_id == azurerm_user_assigned_identity.qa.id &&
       azurerm_federated_identity_credential.qa.issuer == "https://token.actions.githubusercontent.com" &&
       one(azurerm_federated_identity_credential.qa.audience) == "api://AzureADTokenExchange" &&
-      azurerm_federated_identity_credential.qa.subject == "repo:example/loan-service:environment:qa"
+      azurerm_federated_identity_credential.qa.subject == "repo:Pedrocrlx@100964693/campus-loan-service@1449613988:environment:qa"
     )
     error_message = "The managed identity in the state group must trust GitHub Actions for the configured repository's qa environment."
+  }
+}
+
+run "custom_github_subject" {
+  command = plan
+
+  variables {
+    github_repository    = "example/loan-service"
+    github_owner_id      = "1234"
+    github_repository_id = "5678"
+  }
+
+  assert {
+    condition     = azurerm_federated_identity_credential.qa.subject == "repo:example@1234/loan-service@5678:environment:qa"
+    error_message = "The QA subject must include the configured GitHub owner and repository IDs."
   }
 }
 
@@ -160,4 +175,24 @@ run "invalid_repository" {
   }
 
   expect_failures = [var.github_repository]
+}
+
+run "invalid_github_owner_id" {
+  command = plan
+
+  variables {
+    github_owner_id = "example"
+  }
+
+  expect_failures = [var.github_owner_id]
+}
+
+run "invalid_github_repository_id" {
+  command = plan
+
+  variables {
+    github_repository_id = "0"
+  }
+
+  expect_failures = [var.github_repository_id]
 }
