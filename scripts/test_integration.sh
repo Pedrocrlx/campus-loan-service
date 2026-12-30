@@ -50,7 +50,7 @@ bootstrap_identity() {
 qa_psql <<'SQL'
 CREATE SCHEMA stub;
 CREATE TABLE stub.test_principals (
-    rolename name PRIMARY KEY, principaltype text, objectid text, tenantid text, ismfa int, isadmin int
+    rolname name PRIMARY KEY, principaltype text, objectid text, tenantid text, ismfa int, isadmin int
 );
 CREATE FUNCTION pg_catalog.pgaadauth_list_principals(boolean)
 RETURNS SETOF stub.test_principals LANGUAGE sql AS 'SELECT * FROM stub.test_principals';
