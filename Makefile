@@ -58,17 +58,23 @@ enter-db: ## Straight access to database service.
 ## --- Terraform ---
 
 ## Terraform Variables
-TERRAFORM_CHANGE_DIR := terraform -chdir=terraform
+ENVIRONMENT ?= qa
+ifneq ($(filter init validate plan apply,$(MAKECMDGOALS)),)
+ifneq ($(words $(ENVIRONMENT)):$(filter qa staging prod,$(ENVIRONMENT)),1:$(ENVIRONMENT))
+$(error ENVIRONMENT must be qa, staging or prod)
+endif
+endif
+TERRAFORM_CHANGE_DIR := TF_DATA_DIR="$(CURDIR)/terraform/.terraform/$(ENVIRONMENT)" terraform -chdir=terraform
 
 init: ## Initialize a new or existing Terraform working directory.
 	@test -n "$(TF_STATE_ACCOUNT)" || (echo "Set TF_STATE_ACCOUNT" >&2; exit 1)
-	$(TERRAFORM_CHANGE_DIR) init -backend-config="storage_account_name=$(TF_STATE_ACCOUNT)"
+	$(TERRAFORM_CHANGE_DIR) init -backend-config="storage_account_name=$(TF_STATE_ACCOUNT)" -backend-config="key=loan-$(ENVIRONMENT).tfstate"
 
 validate: ## Validate the configuration files in a directory.
 	$(TERRAFORM_CHANGE_DIR) validate
 
-plan: validate ## Run the validate command and generates a speculative execution plan-(main.tfplan).
-	$(TERRAFORM_CHANGE_DIR) plan -var-file=qa.tfvars.example -out main.tfplan
+plan: validate ## Validate and generate an execution plan.
+	$(TERRAFORM_CHANGE_DIR) plan -var-file=$(ENVIRONMENT).tfvars.example -var="environment=$(ENVIRONMENT)" -out $(ENVIRONMENT).tfplan
 
 apply: ## Creates or updates infrastructure according to Terraform configuration files.
-	$(TERRAFORM_CHANGE_DIR) apply main.tfplan
+	$(TERRAFORM_CHANGE_DIR) apply $(ENVIRONMENT).tfplan

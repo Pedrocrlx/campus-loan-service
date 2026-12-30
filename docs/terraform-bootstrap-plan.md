@@ -3,9 +3,9 @@
 On 29 December 2026, bootstrap was verified in `austriaeast` with 10 managed
 resources. Local state was backed up before successful migration to
 `bootstrap/loan-bootstrap.tfstate`; a fresh plan showed no changes, and all eight
-Terraform mock tests passed. The next step is manual GitHub configuration in
-phase 2. The [manual bootstrap](first-qa-deployment.md) is an alternative for
-other deployments; use one provisioning path per deployment.
+Terraform mock tests passed. State bootstrap is complete; do not repeat
+`terraform/bootstrap` for QA. The [manual bootstrap](first-qa-deployment.md)
+is an alternative for other deployments; use one provisioning path per deployment.
 
 ## 1. Bootstrap Azure locally
 - [x] Sign in with `az login` as an operator authorized to provision resources,
@@ -37,27 +37,54 @@ other deployments; use one provisioning path per deployment.
 
 ## 2. Configure GitHub manually
 
-- [ ] Create the GitHub environment `qa` and restrict deployments to `main`.
-- [ ] Copy the four bootstrap outputs into the corresponding environment variables.
+- [x] Create the GitHub environment `qa` and restrict deployments to `main`.
+- [x] Copy the four bootstrap outputs into the corresponding environment variables.
   Use the managed identity client ID for `AZURE_CLIENT_ID`, tenant ID for `AZURE_TENANT_ID`,
   subscription ID for `AZURE_SUBSCRIPTION_ID` and storage account name for `TF_STATE_ACCOUNT`.
 
 ## 3. Verify the existing QA deployment
 
-- [ ] Confirm anonymous access to the GHCR image. On the next push to `main`,
+- [x] Confirm anonymous access to the GHCR image. On the next push to `main`,
   verify CI passes, CD publishes the digest and GitHub authenticates to Azure via OIDC.
-- [ ] Confirm the workload root uses `tfstate/loan-qa.tfstate` and deploys the
+- [x] Confirm the workload root uses `tfstate/loan-qa.tfstate` and deploys the
   internal Container App without PostgreSQL. Record the ready revision, matching
   digest and HTTP 200 from `/health` using the [QA verification steps](first-qa-deployment.md).
   Check internal ingress from another app in the same environment when available.
 
 ## 4. Add PostgreSQL after QA verification
 
-- [ ] Provision the PostgreSQL server and database, restrict firewall access,
-  grant runtime and migration permissions separately, then run migrations and
-  verify the deployed service can access the database.
+- [ ] Provision a fresh PostgreSQL 17 server and database with Entra-only
+  authentication and TLS. `AllowAzureServices` permits connections from Azure
+  resources across tenants; database authentication and authorization remain
+  necessary. The workload creates separate bootstrap and migration user-assigned
+  identities with OIDC federation, plus a separate runtime identity.
+- [ ] Configure only the four existing GitHub environment variables listed in
+  [the deployment guide](first-qa-deployment.md). Use the GitHub-hosted
+  `ubuntu-latest` runner and checked-in nonsecret per-environment tfvars.
+- [ ] The caller `.github/workflows/cd.yaml` passes `target: qa` to
+  `deploy-environment.yml`. The target selects the GitHub environment,
+  `loan-<target>.tfstate`, `terraform/<target>.tfvars.example` and resource
+  names. Supported targets are `qa`, `staging` and `prod`; only QA is active.
+  The `deploy-environment.yml` pipeline plans and applies only `terraform/`,
+  with application resources in `terraform/main.tf`. It first performs a scoped
+  Terraform apply for the database and its prerequisites, then
+  `scripts/deploy_qa_database.sh`, followed by the full Terraform apply. The
+  script's bootstrap phase registers SQL principals; it does not repeat the
+  one-time `terraform/bootstrap` state bootstrap. `make plan` and `make apply`
+  remain available for local workload use. Keep runtime and migration permissions
+  separate.
+- [ ] For the temporary QA test, allow the exact branch
+  `feat/qa-infrastructure` alongside `main` in the GitHub `qa` environment.
+  A push to that branch runs a real QA deployment against the same state.
+  Remove the branch exception after the test; `main` remains the normal policy.
+- [ ] Before enabling another environment, precreate its
+  `campus-loan-<target>-rg`, provision a distinct federated deployer with scoped
+  RBAC and backend access, and configure its GitHub environment gates.
+- [ ] Verify the startup probe uses `GET /device-model/availability` and that
+  the deployed service can access the database through that endpoint. Record
+  the deployment evidence.
 
 ## 5. Optional GitHub automation
 
-- [ ] Adopt the existing `qa` environment, branch restrictions and variables
+- [x] Adopt the existing `qa` environment, branch restrictions and variables
   through the GitHub provider after reviewing the required permissions and plan.

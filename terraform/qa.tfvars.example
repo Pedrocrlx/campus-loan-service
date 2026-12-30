@@ -1,1 +1,3 @@
-container_apps_location = "austriaeast"
+container_apps_location   = "austriaeast"
+postgresql_location       = "denmarkeast"
+github_repository_subject = "repo:Pedrocrlx@100964693/campus-loan-service@1449613988"

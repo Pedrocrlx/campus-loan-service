@@ -1,18 +1,24 @@
-name: Deploy QA
+name: Deploy environment
 
 on:
   workflow_call:
     inputs:
+      target:
+        required: true
+        type: string
       image:
         required: true
         type: string
 
 jobs:
   deploy:
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/qa-infrastructure')
-    environment: qa
+    if: >-
+      github.event_name == 'push' &&
+      ((github.ref == 'refs/heads/main' && contains(fromJSON('["qa","staging","prod"]'), inputs.target)) ||
+       (github.ref == 'refs/heads/feat/qa-infrastructure' && inputs.target == 'qa'))
+    environment: ${{ inputs.target }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
       id-token: write
@@ -26,6 +32,9 @@ jobs:
       ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       TF_VAR_image: ${{ inputs.image }}
+      TARGET: ${{ inputs.target }}
+      PLAN_GUARD: 'all(.resource_changes[]?; .change.actions | index("delete") == null)'
+      APP: campus-loan-${{ inputs.target }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -34,7 +43,8 @@ jobs:
         run: |
           [[ "$TF_VAR_image" == "ghcr.io/${GITHUB_REPOSITORY,,}@sha256:"* ]]
           docker manifest inspect "$TF_VAR_image" >/dev/null
-      - uses: azure/login@v2
+      - &deployer_login
+        uses: azure/login@v2
         with:
           client-id: ${{ env.ARM_CLIENT_ID }}
           tenant-id: ${{ env.ARM_TENANT_ID }}
@@ -43,16 +53,56 @@ jobs:
         with:
           terraform_version: 1.17.3
           terraform_wrapper: false
-      - name: Terraform plan
+      - name: Provision database prerequisites
+        id: database
         env:
           STATE_ACCOUNT: ${{ vars.TF_STATE_ACCOUNT }}
         run: |
-          terraform init -input=false -lockfile=readonly -backend-config="storage_account_name=${STATE_ACCOUNT:?}"
+          [[ "$TARGET" =~ ^(qa|staging|prod)$ ]]
+          terraform init -input=false -lockfile=readonly -backend-config="storage_account_name=${STATE_ACCOUNT:?}" -backend-config="key=loan-$TARGET.tfstate"
           terraform validate
-          terraform plan -input=false -lock-timeout=3m -var-file=qa.tfvars.example -out=qa.tfplan
-          terraform show -json qa.tfplan | jq -e 'all(.resource_changes[]?; .change.actions | index("delete") == null)'
+          terraform plan -input=false -lock-timeout=3m -var-file="$TARGET.tfvars.example" -var="environment=$TARGET" -out=database.tfplan \
+            -target=azurerm_federated_identity_credential.database \
+            -target=azurerm_user_assigned_identity.loan \
+            -target=azurerm_postgresql_flexible_server_database.loan \
+            -target=azurerm_postgresql_flexible_server_active_directory_administrator.loan \
+            -target=azurerm_postgresql_flexible_server_firewall_rule.allowed
+          terraform show -json database.tfplan | jq -e "$PLAN_GUARD"
+          terraform apply -input=false -lock-timeout=3m database.tfplan
+          identities=$(terraform output -json database_identities)
+          host=$(terraform output -raw postgresql_host)
+          runtime_id=$(terraform output -raw runtime_object_id)
+          {
+            echo "PGHOST=$host"
+            echo "RUNTIME_ID=$runtime_id"
+            jq -r '"BOOTSTRAP_USER=\(.bootstrap.name)", "PGUSER=\(.migration.name)", "MIGRATION_ID=\(.migration.object_id)"' <<< "$identities"
+          } >> "$GITHUB_ENV"
+          jq -r '"bootstrap=\(.bootstrap.client_id)", "migration=\(.migration.client_id)"' <<< "$identities" >> "$GITHUB_OUTPUT"
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ steps.database.outputs.bootstrap }}
+          tenant-id: ${{ env.ARM_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Register database principals
+        env:
+          TENANT: ${{ env.ARM_TENANT_ID }}
+        run: ../scripts/deploy_qa_database.sh bootstrap
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ steps.database.outputs.migration }}
+          tenant-id: ${{ env.ARM_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Migrate and verify runtime grants
+        env:
+          IMAGE: ${{ inputs.image }}
+        run: ../scripts/deploy_qa_database.sh migrate
+      - *deployer_login
+      - name: Terraform plan
+        run: |
+          terraform plan -input=false -lock-timeout=3m -var-file="$TARGET.tfvars.example" -var="environment=$TARGET" -out=app.tfplan
+          terraform show -json app.tfplan | jq -e "$PLAN_GUARD"
       - name: Terraform apply
-        run: terraform apply -input=false -lock-timeout=3m qa.tfplan
+        run: terraform apply -input=false -lock-timeout=3m app.tfplan
       - name: Verify ready revision
         run: |
           app_id=$(terraform output -raw app_id)

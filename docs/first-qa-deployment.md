@@ -1,6 +1,6 @@
 # First QA deployment
 
-This phase deploys an internal Azure Container App without a database. Choose
+The state bootstrap for QA is complete. For another deployment, choose
 one bootstrap path below, inventory existing resources and identities, and resolve
 ownership conflicts before applying. The operator needs permission to create
 resource groups, storage and managed identities, and assign roles. Choose a
@@ -125,8 +125,32 @@ skopeo inspect --no-creds 'docker://ghcr.io/<owner>/<image>@sha256:<digest>'
 
 For local Terraform commands, set `ARM_SUBSCRIPTION_ID` to the subscription ID,
 `TF_STATE_ACCOUNT` to the state account name and `TF_VAR_image` to the immutable
-image reference. `make init` configures the backend; `make plan` reads the
-checked-in `terraform/qa.tfvars.example` region configuration.
+image reference. `make init`, `make plan` and `make apply` use `ENVIRONMENT=qa`
+by default; set `ENVIRONMENT` to select another target. The checked-in
+`terraform/<target>.tfvars.example` files contain nonsecret configuration. The
+local backend data uses `.terraform/<environment>` and the saved plan is
+`<environment>.tfplan`.
+
+`.github/workflows/cd.yaml` passes `target: qa` to the deployment workflow,
+which runs on `ubuntu-latest` and selects the corresponding GitHub environment,
+`loan-<target>.tfstate`, tfvars file and resource names. The supported targets
+are `qa`, `staging` and `prod`; only QA is active. Each GitHub environment uses
+only the four variables above. Before enabling another target, precreate
+`campus-loan-<target>-rg`, provision a distinct deployer with OIDC federation,
+scoped RBAC and backend access, and configure GitHub environment gates.
+
+For the temporary QA test, allow the exact branch `feat/qa-infrastructure`
+alongside `main` in the GitHub `qa` environment. A push to that branch runs a
+real QA deployment against the same state. Remove the exception after the test;
+`main` remains the normal deployment policy.
+
+The workload provisions PostgreSQL 17 with Entra-only authentication and TLS,
+separate federated user-assigned identities for bootstrap and migration, and a
+runtime identity. Its `AllowAzureServices` firewall rule permits connections
+from Azure resources across tenants; authentication and authorization still
+apply. The workflow performs the scoped database apply, SQL principal bootstrap
+and migration before the full workload apply. State bootstrap is a one-time
+operation and is not repeated by the workload workflow.
 
 After bootstrap, a push to `main` triggers CI and deployment. Inspect the plan
 and apply results. Azure's readiness probe checks `/health`, and the pipeline

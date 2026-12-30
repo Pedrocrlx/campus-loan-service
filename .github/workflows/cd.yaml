@@ -35,4 +35,5 @@ jobs:
     needs: publish
     uses: ./.github/workflows/deploy-environment.yml
     with:
+      target: qa
       image: ${{ needs.publish.outputs.image }}
