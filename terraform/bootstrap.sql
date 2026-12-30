@@ -21,7 +21,7 @@ BEGIN
 
     IF NOT EXISTS (
         SELECT FROM pg_catalog.pgaadauth_list_principals(false)
-        WHERE rolename::text = principal AND lower(objectid) = expected_id::text
+        WHERE rolname::text = principal AND lower(objectid) = expected_id::text
           AND lower(tenantid) = tenant::text AND lower(principaltype) = 'service'
           AND isadmin = 0
     ) THEN
