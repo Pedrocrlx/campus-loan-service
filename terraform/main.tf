@@ -84,10 +84,10 @@ resource "azurerm_postgresql_flexible_server" "loan" {
 
   public_network_access_enabled = true
 
-  # lifecycle {
-  #   prevent_destroy = true
-  #   ignore_changes  = [zone]
-  # }
+  lifecycle {
+    # Preserve the availability zone assigned by Azure.
+    ignore_changes = [zone]
+  }
 }
 
 resource "azurerm_postgresql_flexible_server_database" "loan" {
