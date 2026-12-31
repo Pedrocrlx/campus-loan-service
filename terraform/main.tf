@@ -179,7 +179,7 @@ resource "azurerm_container_app" "loan" {
   }
 
   ingress {
-    external_enabled = false
+    external_enabled = var.environment == "qa"
     target_port      = 8000
 
     traffic_weight {

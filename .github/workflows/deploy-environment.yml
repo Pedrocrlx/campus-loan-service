@@ -107,11 +107,14 @@ jobs:
         run: |
           app_id=$(terraform output -raw app_id)
           for _ in {1..30}; do
-            if az containerapp show --ids "$app_id" -o json | jq -e --arg image "$TF_VAR_image" '
-              .properties | .latestRevisionName != null and .latestRevisionName == .latestReadyRevisionName
-              and .configuration.ingress.external == false and .configuration.ingress.targetPort == 8000
-              and .configuration.ingress.allowInsecure != true
-              and any(.template.containers[]; .name == "web" and .image == $image)
+            if az containerapp show --ids "$app_id" -o json | jq -e --arg image "$TF_VAR_image" --arg target "$TARGET" '
+              .properties | {
+                revision_ready: (.latestRevisionName != null and .latestRevisionName == .latestReadyRevisionName),
+                ingress_matches: (.configuration.ingress.external == ($target == "qa")),
+                port_matches: (.configuration.ingress.targetPort == 8000),
+                https_only: (.configuration.ingress.allowInsecure != true),
+                image_matches: any(.template.containers[]; .name == "web" and .image == $image)
+              } | ., all(.[]; .)
             '; then exit 0; fi
             sleep 10
           done
