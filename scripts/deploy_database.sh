@@ -29,7 +29,7 @@ validate_inputs() {
             echo "TENANT, MIGRATION_ID, and RUNTIME_ID must be valid UUIDs" >&2
             exit 2
         fi
-        if [[ ${MIGRATION_ID,,} == "${RUNTIME_ID,,}" ]]; then
+        if (shopt -s nocasematch && [[ $MIGRATION_ID == "$RUNTIME_ID" ]]); then
             echo "Database principal IDs must differ" >&2
             exit 2
         fi

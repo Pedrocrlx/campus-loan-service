@@ -68,9 +68,10 @@ is an alternative for other deployments; use one provisioning path per deploymen
   The `deploy-environment.yml` pipeline plans and applies only `terraform/`,
   with application resources in `terraform/main.tf`. It first performs a scoped
   Terraform apply for the database and its prerequisites, then
-  `scripts/deploy_qa_database.sh`, followed by the full Terraform apply. The
-  script's bootstrap phase registers SQL principals; it does not repeat the
-  one-time `terraform/bootstrap` state bootstrap. `make plan` and `make apply`
+  `scripts/deploy_database.sh migrate`, followed by the full Terraform apply.
+  Register SQL principals separately with `scripts/deploy_database.sh bootstrap`
+  before the first migration. This is separate from Terraform state bootstrap.
+  `make plan` and `make apply`
   remain available for local workload use. Keep runtime and migration permissions
   separate.
 - [ ] For the temporary QA test, allow the exact branch

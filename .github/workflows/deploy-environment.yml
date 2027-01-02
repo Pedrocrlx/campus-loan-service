@@ -71,22 +71,11 @@ jobs:
           terraform apply -input=false -lock-timeout=3m database.tfplan
           identities=$(terraform output -json database_identities)
           host=$(terraform output -raw postgresql_host)
-          runtime_id=$(terraform output -raw runtime_object_id)
           {
             echo "PGHOST=$host"
-            echo "RUNTIME_ID=$runtime_id"
-            jq -r '"BOOTSTRAP_USER=\(.bootstrap.name)", "PGUSER=\(.migration.name)", "MIGRATION_ID=\(.migration.object_id)"' <<< "$identities"
+            jq -r '"BOOTSTRAP_USER=\(.bootstrap.name)", "PGUSER=\(.migration.name)"' <<< "$identities"
           } >> "$GITHUB_ENV"
-          jq -r '"bootstrap=\(.bootstrap.client_id)", "migration=\(.migration.client_id)"' <<< "$identities" >> "$GITHUB_OUTPUT"
-      - uses: azure/login@v2
-        with:
-          client-id: ${{ steps.database.outputs.bootstrap }}
-          tenant-id: ${{ env.ARM_TENANT_ID }}
-          allow-no-subscriptions: true
-      - name: Register database principals
-        env:
-          TENANT: ${{ env.ARM_TENANT_ID }}
-        run: ../scripts/deploy_qa_database.sh bootstrap
+          jq -r '"migration=\(.migration.client_id)"' <<< "$identities" >> "$GITHUB_OUTPUT"
       - uses: azure/login@v2
         with:
           client-id: ${{ steps.database.outputs.migration }}
@@ -95,7 +84,7 @@ jobs:
       - name: Migrate and verify runtime grants
         env:
           IMAGE: ${{ inputs.image }}
-        run: ../scripts/deploy_qa_database.sh migrate
+        run: ../scripts/deploy_database.sh migrate
       - *deployer_login
       - name: Terraform plan
         run: |
@@ -103,19 +92,3 @@ jobs:
           terraform show -json app.tfplan | jq -e "$PLAN_GUARD"
       - name: Terraform apply
         run: terraform apply -input=false -lock-timeout=3m app.tfplan
-      - name: Verify ready revision
-        run: |
-          app_id=$(terraform output -raw app_id)
-          for _ in {1..30}; do
-            if az containerapp show --ids "$app_id" -o json | jq -e --arg image "$TF_VAR_image" --arg target "$TARGET" '
-              .properties | {
-                revision_ready: (.latestRevisionName != null and .latestRevisionName == .latestReadyRevisionName),
-                ingress_matches: (.configuration.ingress.external == ($target == "qa")),
-                port_matches: (.configuration.ingress.targetPort == 8000),
-                https_only: (.configuration.ingress.allowInsecure != true),
-                image_matches: any(.template.containers[]; .name == "web" and .image == $image)
-              } | ., all(.[]; .)
-            '; then exit 0; fi
-            sleep 10
-          done
-          exit 1

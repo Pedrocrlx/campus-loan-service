@@ -148,14 +148,33 @@ The workload provisions PostgreSQL 17 with Entra-only authentication and TLS,
 separate federated user-assigned identities for bootstrap and migration, and a
 runtime identity. Its `AllowAzureServices` firewall rule permits connections
 from Azure resources across tenants; authentication and authorization still
-apply. The workflow performs the scoped database apply, SQL principal bootstrap
-and migration before the full workload apply. State bootstrap is a one-time
-operation and is not repeated by the workload workflow.
+apply. The workflow applies database prerequisites, runs migrations and then
+applies the full workload.
+
+Before the first migration in each environment, provision the resources listed
+in `Provision database prerequisites` and register the SQL principals separately.
+Repeat registration if the database or identities are recreated. On a Linux
+runner with access to PostgreSQL and permission to read Terraform state, use
+the initialized workload backend for the target environment. From the repository
+root, with `TARGET` and `ARM_TENANT_ID` set, run:
+
+```bash
+set -euo pipefail
+identities=$(terraform -chdir=terraform output -json database_identities)
+export APP="campus-loan-${TARGET}" TENANT="$ARM_TENANT_ID"
+PGHOST=$(terraform -chdir=terraform output -raw postgresql_host)
+RUNTIME_ID=$(terraform -chdir=terraform output -raw runtime_object_id)
+BOOTSTRAP_USER=$(jq -er '.bootstrap.name' <<< "$identities")
+PGUSER=$(jq -er '.migration.name' <<< "$identities")
+MIGRATION_ID=$(jq -er '.migration.object_id' <<< "$identities")
+export PGHOST RUNTIME_ID BOOTSTRAP_USER PGUSER MIGRATION_ID
+# Authenticate Azure CLI as the bootstrap identity before the next command.
+scripts/deploy_database.sh bootstrap
+```
 
 After bootstrap, a push to `main` triggers CI and deployment. Inspect the plan
-and apply results. Azure's readiness probe checks `/health`, and the pipeline
-checks the latest ready revision and internal ingress. Compare the image digest
-configured on that revision with the published digest:
+and apply results. Azure’s readiness probe checks `/health`. To verify the image
+manually, compare the digest on the latest ready revision with the published digest:
 
 ```sh
 az containerapp show --resource-group campus-loan-qa-rg --name campus-loan-qa \

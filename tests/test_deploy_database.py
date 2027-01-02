@@ -1,4 +1,4 @@
-"""Exercise the QA database deployment CLI with isolated external commands."""
+"""Exercise the database deployment CLI with isolated external commands."""
 
 import subprocess
 from pathlib import Path
@@ -72,7 +72,7 @@ def run_deployment(
         Process result and commands observed at external boundaries.
     """
     result = subprocess.run(
-        ["bash", "scripts/deploy_qa_database.sh", phase],
+        ["bash", "scripts/deploy_database.sh", phase],
         env=environment,
         stdin=subprocess.DEVNULL,
         capture_output=True,
